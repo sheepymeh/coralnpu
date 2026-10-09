@@ -34,3 +34,9 @@ results_*/
 synthesis/flow_runs.db
 synthesis/telemetry/
 telemetry_reports/
+# Vivado generated files
+*.jou
+*.log
+*.pb
+*.wdb
+*.cache
