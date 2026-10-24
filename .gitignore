@@ -40,3 +40,6 @@ telemetry_reports/
 *.pb
 *.wdb
 *.cache
+/.metals/
+.bazel*
+.bsp/
