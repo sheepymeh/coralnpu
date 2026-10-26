@@ -313,7 +313,19 @@ chisel_test(
         ":coralnpu_base",
         ":coralnpu_float",
         ":coralnpu_scalar",
+        ":hart_pmu",
         "//hdl/chisel/src/common:testing",
+    ],
+)
+
+chisel_test(
+    name = "coralnpu_hart_pmu_tests",
+    srcs = [
+        "HartPmuSpec.scala",
+    ],
+    deps = [
+        ":coralnpu_base",
+        ":hart_pmu",
     ],
 )
 
@@ -468,6 +480,17 @@ chisel_library(
 )
 
 chisel_library(
+    name = "hart_pmu",
+    srcs = [
+        "HartPmu.scala",
+    ],
+    deps = [
+        ":coralnpu_base",
+        "//hdl/chisel/src/common",
+    ],
+)
+
+chisel_library(
     name = "coralnpu_scalar",
     srcs = [
         "scalar/Alu.scala",
@@ -488,6 +511,7 @@ chisel_library(
         ":coralnpu_base",
         ":coralnpu_float",
         ":coralnpu_rvv",
+        ":hart_pmu",
         ":retirement_buffer",
         ":rvvi_trace",
         "//hdl/chisel/src/bus",

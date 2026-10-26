@@ -377,3 +377,60 @@ class DecodeInstructionSpec extends AnyFreeSpec with Matchers with ChiselSim {
     }
   }
 }
+
+class PmuCsrDecodeSpec extends AnyFreeSpec with ChiselSim {
+  for (xlen <- Seq(32, 64)) {
+    s"RV$xlen PMU CSR permissions" in {
+      val p = new Parameters(xlen = xlen)
+      simulate(new DispatchV2(p)) { dut =>
+        // Make lane 0 eligible for CSR dispatch
+        DispatchTestUtils.initialize(dut, p)
+        dut.io.retirement_buffer_empty.poke(true.B)
+        dut.io.lsuActive.poke(false.B)
+        dut.io.inst(0).valid.poke(true.B)
+
+        def check(address: BigInt, funct3: Int, source: Int, supported: Boolean): Unit = {
+          val instruction =
+            (address << 20) | (source << 15) | (funct3 << 12) | (1 << 7) | 0x73
+          dut.io.inst(0).bits.inst.poke(instruction.U)
+          dut.io.csr.valid.expect(supported.B)
+          dut.io.csrFault(0).expect((!supported).B)
+        }
+
+        // Check range boundaries, alias permissions and XLEN-dependent high halves
+        val registers = Seq(
+          (CsrAddress.MCYCLE, false, false),
+          (CsrAddress.MINSTRET, false, false),
+          (CsrAddress.CYCLE, true, false),
+          (CsrAddress.INSTRET, true, false),
+          (CsrAddress.MCYCLEH, false, true),
+          (CsrAddress.MINSTRETH, false, true),
+          (CsrAddress.CYCLEH, true, true),
+          (CsrAddress.INSTRETH, true, true),
+          (CsrAddress.MCOUNTINHIBIT, false, false)
+        )
+        for {
+          (address, readOnly, high) <- registers
+          funct3                    <- Seq(1, 2)
+        } {
+          val supported = (!high || xlen == 32) && (!readOnly || funct3 == 2)
+          check(address.litValue, funct3, 0, supported)
+        }
+
+        // Source-zero suppression depends on instruction form, not CSR address
+        for {
+          funct3 <- Seq(1, 2, 3, 5, 6, 7)
+          source <- Seq(0, 5)
+        } {
+          val writes = funct3 == 1 || funct3 == 5 || source != 0
+          check(CsrAddress.CYCLE.litValue, funct3, source, !writes)
+        }
+
+        // Reserved time slots and holes between PMU register banks remain illegal
+        for (address <- Seq(0xb01, 0xb81, 0xc01, 0xc81, 0xb20, 0xb7f, 0xc7f, 0x321, 0x322)) {
+          check(BigInt(address), 2, 0, false)
+        }
+      }
+    }
+  }
+}
