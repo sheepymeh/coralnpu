@@ -135,6 +135,14 @@ class DispatchSpec extends AnyFreeSpec with ChiselSim {
     }
   }
 
+  private def load(rd: Int): BigInt = (10 << 15) | (2 << 12) | (rd << 7) | 0x03
+  private def add(rd: Int): BigInt  = (rd << 7) | 0x13
+
+  private def instruction(dut: DispatchV2, lane: Int, word: BigInt): Unit = {
+    dut.io.inst(lane).valid.poke(true.B)
+    dut.io.inst(lane).bits.inst.poke(word.U)
+  }
+
   "DispatchV2 Default Operations" in {
     val p = new Parameters()
     simulate(new DispatchV2(p)) { dut =>
@@ -399,6 +407,17 @@ class DispatchSpec extends AnyFreeSpec with ChiselSim {
 
       // PMU CSR permissions
       checkPmuCsrs(dut, p)
+
+      // Disabling HPM events preserves LSU backpressure
+      {
+        resetDut(dut, p)
+        assert(dut.io.lsuQueueFull.isEmpty)
+        instruction(dut, 0, load(1))
+        dut.io.lsuQueueCapacity.poke(0.U)
+        dut.io.inst(0).ready.expect(false.B)
+        dut.io.lsuQueueCapacity.poke(1.U)
+        dut.io.inst(0).ready.expect(true.B)
+      }
     }
   }
 
@@ -620,6 +639,111 @@ class DispatchSpec extends AnyFreeSpec with ChiselSim {
             s"Illegal vlenb write 0x${word.toHexString} must raise csrFault(0)"
           )
         }
+      }
+    }
+  }
+
+  "DispatchV2 HPM Event Operations" in {
+    val p = new Parameters()
+    p.enableHpmEvents = true
+    p.enableRvv = true
+    simulate(new DispatchV2(p)) { dut =>
+      // LSU capacity stall attribution
+      {
+        val lsuQueueFull = dut.io.lsuQueueFull.get
+        // Observe a blocked load before request valid is suppressed
+        resetDut(dut, p)
+        instruction(dut, 0, load(1))
+        dut.io.lsuQueueCapacity.poke(0.U)
+        lsuQueueFull.expect(true.B)
+        dut.io.lsu(0).valid.expect(false.B)
+        dut.io.inst(0).ready.expect(false.B)
+
+        dut.io.lsuQueueCapacity.poke(1.U)
+        lsuQueueFull.expect(false.B)
+        dut.io.lsu(0).valid.expect(true.B)
+        dut.io.inst(0).ready.expect(true.B)
+
+        // Empty and non-memory instructions do not stall on LSU capacity
+        dut.io.lsuQueueCapacity.poke(0.U)
+        dut.io.inst(0).valid.poke(false.B)
+        lsuQueueFull.expect(false.B)
+        instruction(dut, 0, add(1))
+        lsuQueueFull.expect(false.B)
+
+        // Exclude cycles already blocked by other dispatch conditions
+        val blockers: Seq[DispatchV2 => Unit] = Seq(
+          _.io.interlock.poke(true.B),
+          _.io.scoreboard.regd.poke((1 << 10).U),
+          _.io.retirement_buffer_nSpace.poke(0.U)
+        )
+        for (block <- blockers) {
+          resetDut(dut, p)
+          instruction(dut, 0, load(1))
+          dut.io.lsuQueueCapacity.poke(0.U)
+          lsuQueueFull.expect(true.B)
+          block(dut)
+          lsuQueueFull.expect(false.B)
+          dut.io.inst(0).ready.expect(false.B)
+        }
+
+        // Earlier dispatch lanes consume capacity or block younger instructions
+        resetDut(dut, p)
+        instruction(dut, 0, load(1))
+        instruction(dut, 1, load(2))
+        instruction(dut, 2, load(3))
+        dut.io.lsuQueueCapacity.poke(1.U)
+        dut.io.inst(0).ready.expect(true.B)
+        dut.io.inst(1).ready.expect(false.B)
+        lsuQueueFull.expect(true.B)
+
+        // Enough entries allow all lanes to dispatch
+        dut.io.lsuQueueCapacity.poke(3.U)
+        dut.io.inst(2).ready.expect(true.B)
+        lsuQueueFull.expect(false.B)
+
+        // A missing or blocked older instruction must not report a younger LSU stall
+        dut.io.lsuQueueCapacity.poke(1.U)
+        dut.io.inst(0).valid.poke(false.B)
+        lsuQueueFull.expect(false.B)
+
+        instruction(dut, 0, load(1))
+        dut.io.scoreboard.comb.poke((1 << 1).U)
+        lsuQueueFull.expect(false.B)
+
+        // Backpressure on an older non-LSU unit takes precedence
+        resetDut(dut, p)
+        instruction(dut, 0, BigInt("02b500b3", 16)) // mul x1, x10, x11
+        instruction(dut, 1, load(2))
+        instruction(dut, 2, load(3))
+        dut.io.lsuQueueCapacity.poke(1.U)
+        dut.io.mlu(0).ready.poke(false.B)
+        lsuQueueFull.expect(false.B)
+        dut.io.mlu(0).ready.poke(true.B)
+        dut.io.inst(1).ready.expect(true.B)
+        dut.io.inst(2).ready.expect(false.B)
+        lsuQueueFull.expect(true.B)
+      }
+
+      // LSU queue full excludes vector configuration and vector queue stalls
+      {
+        val lsuQueueFull = dut.io.lsuQueueFull.get
+        resetDut(dut, p)
+        instruction(dut, 0, BigInt("02050087", 16)) // vle8.v v1, (x10)
+        dut.io.lsuQueueCapacity.poke(0.U)
+        lsuQueueFull.expect(true.B)
+
+        // Vector state and queue capacity are separate blockers
+        dut.io.rvvState.get.valid.poke(false.B)
+        lsuQueueFull.expect(false.B)
+        dut.io.rvvState.get.valid.poke(true.B)
+        dut.io.rvvState.get.bits.vill.poke(true.B)
+        lsuQueueFull.expect(false.B)
+        dut.io.rvvState.get.bits.vill.poke(false.B)
+        dut.io.rvvQueueCapacity.get.poke(0.U)
+        lsuQueueFull.expect(false.B)
+        dut.io.rvvQueueCapacity.get.poke(1.U)
+        lsuQueueFull.expect(true.B)
       }
     }
   }

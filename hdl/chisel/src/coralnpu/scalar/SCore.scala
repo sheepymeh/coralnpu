@@ -232,6 +232,17 @@ class SCore(p: Parameters) extends Module {
   // Instruction counters
   pmu.io.events.nRetired := rob_io.nRetired
 
+  if (p.enableHpmEvents) {
+    val hpmEvents = pmu.io.events.hpm.get
+    val lsuEvents = lsu.io.perfEvents.get
+    hpmEvents.lsuRequests        := lsuEvents.requests
+    hpmEvents.lsuQueueFullCycles := dispatch.io.lsuQueueFull.get
+    // Dispatch is in order, so nothing dispatches when lane 0 does not
+    val noDispatch = !dispatch.io.inst(0).ready
+    hpmEvents.noDispatchCycles        := noDispatch
+    hpmEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
+  }
+
   // ---------------------------------------------------------------------------
   // Control Status Unit
   csr.io.csr <> io.csr
