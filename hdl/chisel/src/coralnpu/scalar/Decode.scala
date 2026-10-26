@@ -371,6 +371,7 @@ class Dispatch(p: Parameters) extends Module {
     // LSU interface.
     val lsu              = Vec(p.instructionLanes, Decoupled(new LsuCmd(p)))
     val lsuQueueCapacity = Input(UInt(3.W))
+    val lsuQueueFull     = Option.when(p.enableHpmEvents)(Output(Bool()))
 
     // Multiplier interface.
     val mlu = Vec(p.instructionLanes, Decoupled(new MluCmd(p)))
@@ -791,9 +792,8 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
     )
 
   // ---------------------------------------------------------------------------
-  // Combine above rules. This variable represents which instructions can be
-  // dispatched before in-orderness and back-pressure are considered.
-  val canDispatch = (0 until p.instructionLanes).map(i =>
+  // Keep LSU capacity separate to observe stalls before request valid is suppressed
+  val canDispatchExceptLsuCapacity = (0 until p.instructionLanes).map(i =>
     !io.halted &&                 // Don't dispatch if halted
       !io.wfi.valid &&            // Don't dispatch while waiting in WFI
       !io.interrupt &&            // Stall new dispatches while taking an interrupt
@@ -816,7 +816,6 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
       vmeMisalignedInterlock(i) &&   // Don't dispatch misaligned vtle/vtse
       rvvVillRobEmptyInterlock(i) && // Stall RVV instructions until ROB drains when vill == 1
       // rvvLsuInterlock(i) &&  // Dispatch only one Rvv LsuOp
-      lsuInterlock(i) &&                     // Ensure lsu instructions can be dispatched into queue
       rvvInterlock(i) &&                     // Ensure rvv instructions can be dispatched into queue
       undefInterlock(i) &&                   // Ensure undef is only dispatched from first slot
       (i.U < io.retirement_buffer_nSpace) && // Retirement buffer needs space for our slot
@@ -829,6 +828,8 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
       mpauseInterlock(i) &&
       wfiInterlock(i)
   )
+  val canDispatch =
+    (0 until p.instructionLanes).map(i => canDispatchExceptLsuCapacity(i) && lsuInterlock(i))
 
   io.undefFault := (0 until p.instructionLanes).map(i =>
     if (i == 0) { canDispatch(0) && decodedInsts(0).undef }
@@ -1159,6 +1160,15 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
         Option.when(p.enableRvv)(Seq(io.rvv.get(i).fire)).getOrElse(Seq()) ++
         Option.when(p.enableFloat && i == 0)(Seq(io.float.get.fire)).getOrElse(Seq())
     lastReady(i + 1) := dispatched.reduce(_ || _)
+  }
+
+  if (p.enableHpmEvents) {
+    // Ignore blockage when older lanes could not dispatch anyway
+    val blocked =
+      (0 until p.instructionLanes).map(i => lastReady(i) && canDispatchExceptLsuCapacity(i))
+    io.lsuQueueFull.get := (0 until p.instructionLanes)
+      .map(i => blocked(i) && isLsu(i) && !lsuInterlock(i))
+      .reduce(_ || _)
   }
 
   for (i <- 0 until p.instructionLanes) {
