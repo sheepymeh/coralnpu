@@ -65,5 +65,6 @@ KERNEL_GROUPS = {
     )
     for test in [
         "counters_test",
+        "delay_test",
     ]
 ]
