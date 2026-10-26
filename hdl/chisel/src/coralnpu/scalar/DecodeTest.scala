@@ -407,7 +407,17 @@ class PmuCsrDecodeSpec extends AnyFreeSpec with ChiselSim {
           (CsrAddress.MINSTRETH, false, true),
           (CsrAddress.CYCLEH, true, true),
           (CsrAddress.INSTRETH, true, true),
-          (CsrAddress.MCOUNTINHIBIT, false, false)
+          (CsrAddress.MCOUNTINHIBIT, false, false),
+          (CsrAddress.MHPMEVENT3, false, false),
+          (CsrAddress.MHPMEVENT31, false, false),
+          (CsrAddress.MHPMCOUNTER3, false, false),
+          (CsrAddress.MHPMCOUNTER31, false, false),
+          (CsrAddress.HPMCOUNTER3, true, false),
+          (CsrAddress.HPMCOUNTER31, true, false),
+          (CsrAddress.MHPMCOUNTER3H, false, true),
+          (CsrAddress.MHPMCOUNTER31H, false, true),
+          (CsrAddress.HPMCOUNTER3H, true, true),
+          (CsrAddress.HPMCOUNTER31H, true, true)
         )
         for {
           (address, readOnly, high) <- registers

@@ -43,6 +43,12 @@ class PmuCsrIO(p: Parameters) extends Bundle {
 
 // Events and counters share hart clock/reset
 class HartPmu(p: Parameters) extends Module {
+  require(
+    p.numProgrammableHpmCounters >= 0 &&
+      p.numProgrammableHpmCounters <= PmuCsrAddress.maxProgrammableCounters,
+    s"numProgrammableHpmCounters must be between 0 and ${PmuCsrAddress.maxProgrammableCounters}"
+  )
+
   val io = IO(new Bundle {
     val csr    = Flipped(new PmuCsrIO(p))
     val events = Input(new HartPmuEvents(p))
@@ -52,16 +58,28 @@ class HartPmu(p: Parameters) extends Module {
   val address = PmuCsrAddress.decode(request.bits.address, p.xlen)
   val write   = request.valid && request.bits.write && address.writable
 
-  val counterSlots     = Seq(PmuCsrAddress.cycleSlot, PmuCsrAddress.instretSlot)
+  // Append subsystem event tables here, IDs drive both validation and increment selection
+  val eventIncrements = Seq(0 -> 0.U)
+  val eventIds        = eventIncrements.map(_._1)
+  require(eventIds.distinct.size == eventIds.size, "PMU event IDs must be unique")
+  require(eventIds.forall(_ >= 0), "PMU event IDs must be nonnegative")
+  val eventWidth = math.max(1, BigInt(eventIds.max).bitLength)
+
+  val hpmSlots = PmuCsrAddress.firstHpmSlot until
+    (PmuCsrAddress.firstHpmSlot + p.numProgrammableHpmCounters)
+  val counterSlots     = Seq(PmuCsrAddress.cycleSlot, PmuCsrAddress.instretSlot) ++ hpmSlots
   val counters         = Seq.fill(counterSlots.size)(RegInit(0.U(64.W)))
+  val selectors        = Seq.fill(hpmSlots.size)(RegInit(0.U(eventWidth.W))) // event selector
   val mcycle           = counters(0)
   val minstret         = counters(1)
   val mcountinhibit    = RegInit(0.U(32.W))
   val countinhibitMask =
     counterSlots.foldLeft(BigInt(0))((mask, slot) => mask.setBit(slot)).U(32.W)
 
-  val counterSelect      = counterSlots.map(slot => address.counter && address.slot === slot.U)
-  val anyCounterSelected = counterSelect.reduce(_ || _)
+  val counterSelect       = counterSlots.map(slot => address.counter && address.slot === slot.U)
+  val anyCounterSelected  = counterSelect.reduce(_ || _)
+  val selectorSelect      = hpmSlots.map(slot => address.selector && address.slot === slot.U)
+  val anySelectorSelected = selectorSelect.foldLeft(false.B)(_ || _)
 
   val minstretWritten = write && address.counter && address.slot === PmuCsrAddress.instretSlot.U
   // Retirement arrives one cycle after CSR commit, including inhibit-writing instruction
@@ -83,27 +101,46 @@ class HartPmu(p: Parameters) extends Module {
   val readData = MuxUpTo1H(
     0.U(p.xlen.W),
     counterSelect.zip(counterValues.map(readWord)) ++
+      selectorSelect.zip(selectors.map(_.pad(p.xlen))) ++
       Seq(address.inhibit -> mcountinhibit.pad(p.xlen))
   )
   io.csr.response.readData := MuxOR(address.supported, readData)
 
   val rawWriteData = CsrOp.writeData(request.bits.op, readData, request.bits.operand)
-  val writeData    = MuxUpTo1H(
+  // Unsupported IDs disable selection instead of truncating to a supported ID
+  val selectorWriteData = MuxLookup(rawWriteData, 0.U(eventWidth.W))(
+    eventIds.map(id => id.U -> id.U(eventWidth.W))
+  )
+  val writeData = MuxUpTo1H(
     0.U(p.xlen.W),
     Seq(
-      anyCounterSelected -> rawWriteData,
-      address.inhibit    -> (rawWriteData & countinhibitMask.pad(p.xlen))
+      anyCounterSelected  -> rawWriteData,
+      anySelectorSelected -> selectorWriteData.pad(p.xlen),
+      address.inhibit     -> (rawWriteData & countinhibitMask.pad(p.xlen))
     )
   )
   io.csr.response.writeData := MuxOR(write, writeData)
 
   mcountinhibit := Mux(write && address.inhibit, writeData(31, 0), mcountinhibit)
+  for (i <- selectors.indices) {
+    selectors(i) := Mux(write && selectorSelect(i), selectorWriteData, selectors(i))
+  }
   for ((slot, i) <- counterSlots.zipWithIndex) {
     val increment = slot match {
       case PmuCsrAddress.cycleSlot =>
         Mux(mcountinhibit(slot) || io.csr.stopCycle, 0.U, 1.U)
       case PmuCsrAddress.instretSlot =>
         nRetired
+      case _ =>
+        val selectedIncrement = MuxLookup(
+          selectors(slot - PmuCsrAddress.firstHpmSlot),
+          0.U
+        )(
+          eventIncrements.map { case (id, amount) =>
+            id.U -> amount
+          }
+        )
+        MuxOR(!mcountinhibit(slot), selectedIncrement)
     }
 
     // RV32 writes preserve untouched half, including retirement from older instructions

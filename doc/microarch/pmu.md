@@ -2,17 +2,24 @@
 
 ## Overview
 
-CoralNPU implements the RISC-V base counters (`mcycle`, `minstret`), counter-inhibit control
-(`mcountinhibit`), Debug Mode stop-count gating (`dcsr.stopcount`) and the unprivileged read-only
-Zicntr shadows (`cycle`, `instret`) in `HartPmu`
+CoralNPU implements the RISC-V base counters (`mcycle`, `minstret`), optional programmable HPM
+counters (`mhpmcounter3`-`mhpmcounter31`, selected by `mhpmevent3`-`mhpmevent31`), counter-inhibit
+control (`mcountinhibit`), Debug Mode stop-count gating (`dcsr.stopcount`) and the unprivileged
+read-only Zicntr/Zihpm shadows (`cycle`, `instret`, `hpmcounterN`) in `HartPmu`
 (`hdl/chisel/src/coralnpu/HartPmu.scala`). `Csr` forwards counter CSR accesses to it, and
 `PmuCsrAddress` in `hdl/chisel/src/coralnpu/CsrAddress.scala` decodes the counter address space.
+
+## Configuration
+
+No programmable HPM counters are enabled by default.
+Set `Parameters.numProgrammableHpmCounters` or `EmitCore --numProgrammableHpmCounters=N`.
 
 ## Control Registers
 
 | CSR | Address | Access | Description | RTL |
 | --- | --- | --- | --- | --- |
-| `mcountinhibit` | `0x320` | RW (WARL) | Inhibits increments of `mcycle` (`CY`, bit 0) and `minstret` (`IR`, bit 2) while allowing explicit CSR writes. Bit 1 (`TM`) and bits `[XLEN-1:3]` are hardwired `0`, so the mask is `0x5`. | `HartPmu`: `mcountinhibit`, `countinhibitMask`. `IR` gating is delayed one cycle (`minstretInhibitDelayed`) to match `RetirementBuffer` latency |
+| `mcountinhibit` | `0x320` | RW (WARL) | Inhibits increments of `mcycle` (`CY`, bit 0), `minstret` (`IR`, bit 2) and each implemented HPM counter (bit N) while allowing explicit CSR writes. Bit 1 (`TM`) and unimplemented counters are hardwired `0`, so the mask is `0x5` without programmable counters. | `HartPmu`: `mcountinhibit`, `countinhibitMask`. `IR` gating is delayed one cycle (`minstretInhibitDelayed`) to match `RetirementBuffer` latency |
+| `mhpmevent3`-`mhpmevent31` | `0x323`-`0x33F` | RW (WARL) | Event selector of the matching HPM counter. Unsupported event IDs read back as `0` (disabled). | `HartPmu`: `selectors`, `selectorWriteData` |
 | `dcsr.stopcount` | `0x7B0[10]` | RW (Debug) | Freezes `mcycle` while in or entering Debug Mode so debugger halts, single-step entry cycles, and abstract accesses do not inflate measurements. `minstret` remains ungated so single-stepped Machine-Mode instructions draining through `RetirementBuffer` are counted. | `Csr`: `pmu.stopCycle := (in_debug \|\| entering_debug_mode) && dcsr.stopcount`, `HartPmu` gates the `mcycle` increment with `io.csr.stopCycle` |
 
 ## Counters
@@ -21,7 +28,8 @@ Zicntr shadows (`cycle`, `instret`) in `HartPmu`
 | --- | --- | --- | --- | --- |
 | `mcycle` / `mcycleh` | `0xB00` / `0xB80` (RW) | 64-bit | Counts core clock cycles unless inhibited or stopped. Explicit CSR writes override the increment. | `HartPmu`: `mcycle` |
 | `minstret` / `minstreth` | `0xB02` / `0xB82` (RW) | 64-bit | Counts retired instructions (`0..retirementLanes`/cycle). Explicit CSR writes mask retirement updates on the next cycle to match retirement latency. | `RetirementBuffer.io.nRetired` -> `SCore`: `pmu.io.events.nRetired` -> `HartPmu`: `minstretWrittenDelayed`, `nRetired` |
-| `cycle`, `instret` and high halves | `0xC00`, `0xC02` / `0xC80`, `0xC82` (RO) | 64-bit | Unprivileged read-only aliases of the machine counters. Writes trap (`mcause = 2`). | `PmuCsrAddress.decode`, `CsrAddress.canAccess` |
+| `mhpmcounterN` / `mhpmcounterNh` | `0xB03`-`0xB1F` / `0xB83`-`0xB9F` (RW) | 64-bit | Counts the event selected by `mhpmeventN`, for implemented `N` | `HartPmu`: `counters` |
+| `cycle`, `instret`, `hpmcounterN` and high halves | `0xC00`-`0xC1F` / `0xC80`-`0xC9F` (RO) | 64-bit | Unprivileged read-only aliases of the machine counters. Writes trap (`mcause = 2`). | `PmuCsrAddress.decode`, `CsrAddress.canAccess` |
 | `time` / `timeh` | `0xC01` / `0xC81` | N/A | Intentionally unimplemented, accesses raise an illegal-instruction exception (`mcause = 2`). | `PmuCsrAddress.decode` excludes slot 1 |
 
 High halves and `mstatush` trap on RV64 (`CsrAddress.isSupported`).

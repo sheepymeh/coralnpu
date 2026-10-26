@@ -34,6 +34,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
   for (xlen <- Seq(32, 64)) {
     s"RV$xlen PMU retirement forwarding and reset" in {
       val p = new Parameters(xlen = xlen)
+      p.numProgrammableHpmCounters = 1
       simulate(new HartPmu(p)) { dut =>
         initDut(dut)
 
@@ -45,6 +46,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
         writeCsr(dut, CsrAddress.MCOUNTINHIBIT, 1)
 
         // Counter writes suppress retirement of the writing instruction
+        writeCsr(dut, CsrAddress.MHPMCOUNTER3, 99)
         writeCsr(dut, CsrAddress.MINSTRET, 64)
         dut.io.events.nRetired.poke(1.U)
         dut.clock.step()
@@ -92,6 +94,8 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
         dut.clock.step()
         dut.io.csr.status.cycle.expect(0.U)
         dut.io.csr.status.instret.expect(0.U)
+        dut.io.csr.request.bits.address.poke(CsrAddress.MHPMCOUNTER3.litValue.U)
+        dut.io.csr.response.readData.expect(0.U)
         dut.io.csr.request.bits.write.poke(false.B)
         dut.io.events.nRetired.poke(1.U)
         dut.reset.poke(false.B)

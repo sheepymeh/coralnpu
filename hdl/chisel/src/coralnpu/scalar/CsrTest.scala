@@ -98,6 +98,98 @@ class CsrSpec extends AnyFreeSpec with ChiselSim {
     result
   }
 
+  for ((xlen, numProgrammableCounters) <- Seq((32, 4), (64, 29))) {
+    s"RV$xlen HPM register bank with $numProgrammableCounters programmable counters" in {
+      val parameters = new Parameters(xlen = xlen)
+      parameters.numProgrammableHpmCounters = numProgrammableCounters
+      parameters.enableFloat = true
+      parameters.enableRvv = true
+      parameters.enableVerification = true
+      simulate(new CsrPmuHarness(parameters)) { dut =>
+        initDut(dut)
+        dut.clock.step()
+
+        // Mask covers implemented slots, CY and IR, including bit 31 at maximum size
+        val inhibitMask = (((BigInt(1) << numProgrammableCounters) - 1) << 3) | 5
+        val wordMask    = (BigInt(1) << xlen) - 1
+        assert(accessCsr(dut, CsrAddress.MCOUNTINHIBIT, Some(wordMask)) == inhibitMask)
+        assert(accessCsr(dut, CsrAddress.MCOUNTINHIBIT) == inhibitMask)
+
+        // First and last architectural slots cover implemented and zero-backed storage
+        val slots = Seq(
+          (
+            CsrAddress.MHPMCOUNTER3,
+            CsrAddress.MHPMCOUNTER3H,
+            CsrAddress.HPMCOUNTER3,
+            CsrAddress.HPMCOUNTER3H,
+            CsrAddress.MHPMEVENT3,
+            true
+          ),
+          (
+            CsrAddress.MHPMCOUNTER31,
+            CsrAddress.MHPMCOUNTER31H,
+            CsrAddress.HPMCOUNTER31,
+            CsrAddress.HPMCOUNTER31H,
+            CsrAddress.MHPMEVENT31,
+            numProgrammableCounters == 29
+          )
+        )
+        for ((low, high, alias, aliasHigh, selector, implemented) <- slots) {
+          val initial  = BigInt("123456789abcdef0", 16)
+          val expected = if (implemented) initial else BigInt(0)
+          assert(accessCsr(dut, low, Some(initial & wordMask)) == (expected & wordMask))
+          if (xlen == 32) {
+            assert(accessCsr(dut, high, Some(initial >> 32)) == expected >> 32)
+          }
+          assert(accessCsr(dut, alias) == (expected & wordMask))
+
+          // Read-modify-write preserves untouched RV32 high half
+          val cleared = (expected & wordMask) & ~BigInt(0xff)
+          assert(accessCsr(dut, low, Some(0xff), CsrOp.CSRRC) == cleared)
+          assert(accessCsr(dut, alias) == cleared)
+          if (xlen == 32) assert(accessCsr(dut, aliasHigh) == expected >> 32)
+
+          // Until events are added, selectors support only disabled event 0
+          assert(accessCsr(dut, selector, Some(wordMask)) == 0)
+          assert(accessCsr(dut, selector) == 0)
+        }
+
+        if (numProgrammableCounters == 4) {
+          // Consecutive commands must use execute-stage operands
+          accessCsr(dut, CsrAddress.MHPMCOUNTER3, Some(0))
+          dut.io.req.valid.poke(true.B)
+          dut.io.req.bits.index.poke(CsrAddress.MHPMCOUNTER3.litValue.U)
+          dut.io.req.bits.rs1.poke(5.U)
+          dut.io.req.bits.op.poke(CsrOp.CSRRW)
+          dut.io.rs1.data.poke(0xdead.U)
+          dut.clock.step()
+          dut.io.rd.bits.data.expect(0.U)
+          dut.io.rs1.data.poke(0x15.U)
+          dut.io.trace.valid.expect(true.B)
+          dut.io.trace.data.expect(0x15.U)
+
+          // RMW observes committed state and the next execute-stage operand
+          dut.io.req.bits.op.poke(CsrOp.CSRRS)
+          dut.clock.step()
+          dut.io.rs1.data.poke(0x20.U)
+          dut.io.rd.bits.data.expect(0x15.U)
+          dut.io.trace.data.expect(0x35.U)
+
+          // Reading with rs1=x0 must not emit a write trace
+          dut.io.req.bits.rs1.poke(0.U)
+          dut.clock.step()
+          dut.io.rs1.data.poke(0.U)
+          dut.io.rd.bits.data.expect(0x35.U)
+          dut.io.trace.valid.expect(false.B)
+          dut.io.req.valid.poke(false.B)
+          dut.clock.step(2)
+          dut.io.rd.valid.expect(false.B)
+          dut.io.trace.valid.expect(false.B)
+        }
+      }
+    }
+  }
+
   "CSR Operations" in {
     simulate(new CsrPmuHarness(p)) { dut =>
       initDut(dut)
@@ -794,6 +886,12 @@ class CsrSpec extends AnyFreeSpec with ChiselSim {
         dut.counters.nRetired.poke(0.U)
         assert(accessCsr(dut, CsrAddress.MCYCLE) == cycles)
         assert(accessCsr(dut, CsrAddress.MINSTRET) == 0)
+
+        // Zero-counter configuration keeps HPM CSRs accessible and zero-backed
+        accessCsr(dut, CsrAddress.MHPMCOUNTER3, Some(99))
+        assert(accessCsr(dut, CsrAddress.HPMCOUNTER3) == 0)
+        accessCsr(dut, CsrAddress.MHPMEVENT3, Some(1))
+        assert(accessCsr(dut, CsrAddress.MHPMEVENT3) == 0)
 
         // Counter writes remain effective while counting is inhibited
         accessCsr(dut, CsrAddress.MCYCLE, Some(10))
