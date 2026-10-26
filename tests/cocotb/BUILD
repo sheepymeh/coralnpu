@@ -987,6 +987,19 @@ coralflow_test(
 )
 
 coralflow_test(
+    name = "memory_events_delay_test",
+    size = "medium",
+    srcs = ["memory_events_test.py"],
+    elf = ":memory_events.elf",
+    targets = ["verilator"],
+    testcases = ["memory_events_delay_test"],
+    verilator_model = "//tests/cocotb/memory_events_model:model",
+    deps = [
+        "@bazel_tools//tools/python/runfiles",
+    ],
+)
+
+coralflow_test(
     name = "isa_cycle_bench_test",
     size = "large",
     srcs = ["isa_cycle_bench_test.py"],

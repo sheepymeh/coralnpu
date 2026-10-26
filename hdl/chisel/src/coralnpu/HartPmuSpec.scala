@@ -64,6 +64,10 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
       events.dtcmReadBytes.poke(p.lsuDataBytes.U)
       events.dtcmWriteBytes.poke(17.U)
       events.dtcmConflictCycles.poke(true.B)
+      events.externalReadBytes.poke(5.U)
+      events.externalWriteBytes.poke(9.U)
+      events.externalTransfers.poke(true.B)
+      events.externalOccupancy.poke(2.U)
       val inhibitAll = 0x7d
       val enableHpm3 = 0x75
       writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
@@ -86,12 +90,24 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
         MemoryHpmEvent.DTCM_READ_BYTES             -> p.lsuDataBytes,
         MemoryHpmEvent.DTCM_WRITE_BYTES            -> 17,
         MemoryHpmEvent.DTCM_CONFLICT_CYCLES        -> 1,
+        MemoryHpmEvent.EXTERNAL_READ_BYTES         -> 5,
+        MemoryHpmEvent.EXTERNAL_WRITE_BYTES        -> 9,
+        MemoryHpmEvent.EXTERNAL_TRANSFERS          -> 1,
+        MemoryHpmEvent.EXTERNAL_OCCUPANCY          -> 2,
+        MemoryHpmEvent.EXTERNAL_BUSY_CYCLES        -> 1,
+        MemoryHpmEvent.NO_DISPATCH_EXTERNAL_CYCLES -> 1,
         0xff                                       -> 0
       )
       for ((id, amount) <- cases) {
         assert(count(id) == 4 * amount)
         assert(readCsr(CsrAddress.MHPMEVENT3) == (if (amount == 0) 0 else id))
       }
+
+      // Derived external events need outstanding requests
+      events.externalOccupancy.poke(0.U)
+      assert(count(MemoryHpmEvent.EXTERNAL_BUSY_CYCLES) == 0)
+      assert(count(MemoryHpmEvent.NO_DISPATCH_EXTERNAL_CYCLES) == 0)
+      events.externalOccupancy.poke(2.U)
 
       // Enable and selector writes take effect after their commit edge
       writeCsr(dut, CsrAddress.MHPMEVENT3, MemoryHpmEvent.LSU_REQUESTS)
@@ -150,7 +166,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
       assert(dut.io.events.memory.isEmpty)
 
       // Every memory selector legalizes to disabled event 0
-      for (event <- 1 to MemoryHpmEvent.DTCM_CONFLICT_CYCLES) {
+      for (event <- 1 to MemoryHpmEvent.NO_DISPATCH_EXTERNAL_CYCLES) {
         writeCsr(dut, CsrAddress.MHPMEVENT3, event)
         dut.io.csr.response.readData.expect(0.U)
       }

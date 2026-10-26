@@ -50,6 +50,12 @@ or `EmitCore --enableMemoryCounters=true` to enable.
 | 5 | DTCM read bytes | Requested bytes per accepted LSU read to the DTCM region |
 | 6 | DTCM write bytes | Enabled bytes per accepted LSU write to the DTCM region according to mask |
 | 7 | DTCM conflict cycles | One per cycle an LSU request to the DTCM region waits with `ready=0`, e.g. losing bank arbitration or waiting for a bank response to drain |
+| 8 | External read bytes | Requested bytes per accepted external LSU read |
+| 9 | External write bytes | Enabled bytes per accepted external LSU write according to mask |
+| 10 | External transfers | # external LSU requests accepted by the bus |
+| 11 | External occupancy | Per cycle, # external LSU requests accepted but not yet answered, plus 1 while one is stalled (`valid && !ready`). Divided by event 10, mean external latency |
+| 12 | External busy cycles | One per cycle event 11 is nonzero |
+| 13 | No dispatch, external outstanding | Event 3 while event 11 is nonzero, i.e. exposed external latency |
 
 ### LSU queue full cycles
 
@@ -60,13 +66,19 @@ after older memory instructions.
 
 ### Cycle breakdown
 
-Event 4 counts a subset of event 3, so each cycle falls in one of: dispatch (cycles minus
-event 3), non-memory stalls (3 minus 4) and LSU stalls (4).
+Events 13, 4 and 3 nest, so each cycle falls in one of: dispatch (cycles minus event 3),
+non-memory stalls (3 minus 4), LSU stalls on local memory or LSU processing (4 minus 13)
+and exposed external latency (13). Event 12 minus event 13 is external latency hidden behind
+dispatch.
 
 ### Counting boundaries
 
 - Requests count once per instruction, including later-flushed requests. `FENCE.I` is excluded.
+- Transfers count on `fire` (`valid && ready`).
 - Memory events observe the LSU TL-UL request channel and classify requests by address.
+  Requests outside the ITCM, DTCM, CSR and DMA regions are external, including MMIO.
+- Occupancy counts from first `valid` to response, so it includes request-channel stalls and
+  can add more than 1 per cycle, exceeding elapsed cycles, when requests are pipelined.
 - DMA transfers and instruction fetch do not use the LSU port.
 - Events count on the gated core clock, so like `mcycle` they stop while `WFI` gates it.
 
@@ -84,5 +96,6 @@ bazel test \
   //hdl/chisel/src/coralnpu:coralnpu_csr_tests \
   //hdl/chisel/src/coralnpu:coralnpu_decode_tests \
   //tests/cocotb/csr_test:csr_test_verilator \
-  //tests/cocotb:memory_events_counters_test_verilator --build_tests_only
+  //tests/cocotb:memory_events_counters_test_verilator \
+  //tests/cocotb:memory_events_delay_test_verilator --build_tests_only
 ```

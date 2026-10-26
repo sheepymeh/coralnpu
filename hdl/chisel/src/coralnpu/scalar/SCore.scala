@@ -242,8 +242,10 @@ class SCore(p: Parameters) extends Module {
     memoryEvents.noDispatchCycles        := noDispatch
     memoryEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
 
-    // Classify LSU TL-UL requests by address
+    // Classify LSU TL-UL requests by address. Only core-local regions are
+    // internal, anything else leaves through the external bus.
     val a       = io.tlul_lsu.a
+    val d       = io.tlul_lsu.d
     val isWrite = a.bits.opcode === TLULOpcodesA.PutFullData.asUInt ||
       a.bits.opcode === TLULOpcodesA.PutPartialData.asUInt
     def inRegions(types: MemoryRegionType.Type*): Bool =
@@ -251,7 +253,13 @@ class SCore(p: Parameters) extends Module {
         .filter(r => types.contains(r.memType))
         .map(_.contains(a.bits.address))
         .foldLeft(false.B)(_ || _)
-    val inDtcm       = inRegions(MemoryRegionType.DMEM)
+    val inDtcm     = inRegions(MemoryRegionType.DMEM)
+    val isExternal = !inRegions(
+      MemoryRegionType.IMEM,
+      MemoryRegionType.DMEM,
+      MemoryRegionType.Peripheral,
+      MemoryRegionType.Dma
+    )
     val requestBytes = 1.U << a.bits.size
 
     // Count bytes only on request accept, not on every wait cycle
@@ -261,6 +269,26 @@ class SCore(p: Parameters) extends Module {
       PopCount(a.bits.mask) // count only bytes actually written
     )
     memoryEvents.dtcmConflictCycles := a.valid && inDtcm && !a.ready
+    memoryEvents.externalReadBytes  := MuxOR(a.fire && isExternal && !isWrite, requestBytes)
+    memoryEvents.externalWriteBytes := MuxOR(a.fire && isExternal && isWrite, PopCount(a.bits.mask))
+    memoryEvents.externalTransfers  := a.fire && isExternal
+
+    // Responses carry only the source, so remember which txids left externally
+    def txid(source: UInt): UInt =
+      if (p.lsuSlotTxidWidth > 0) source(p.lsuSlotTxidWidth - 1, 0) else 0.U
+    val externalTxid = RegInit(VecInit(Seq.fill(p.lsuSlotTxidEntries)(false.B)))
+    // A txid freed by this cycle's response may be reissued, allocation wins
+    externalTxid := VecInit.tabulate(p.lsuSlotTxidEntries) { i =>
+      MuxCase(
+        externalTxid(i),
+        Seq(
+          (a.fire && txid(a.bits.source) === i.U) -> isExternal,
+          (d.fire && txid(d.bits.source) === i.U) -> false.B
+        )
+      )
+    }
+    // External requests pending or in flight, from first valid to response
+    memoryEvents.externalOccupancy := PopCount(externalTxid) +& (a.valid && isExternal && !a.ready)
   }
 
   // ---------------------------------------------------------------------------

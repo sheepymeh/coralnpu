@@ -13,6 +13,12 @@ object MemoryHpmEvent {
   val DTCM_READ_BYTES             = 5
   val DTCM_WRITE_BYTES            = 6
   val DTCM_CONFLICT_CYCLES        = 7
+  val EXTERNAL_READ_BYTES         = 8
+  val EXTERNAL_WRITE_BYTES        = 9
+  val EXTERNAL_TRANSFERS          = 10
+  val EXTERNAL_OCCUPANCY          = 11
+  val EXTERNAL_BUSY_CYCLES        = 12
+  val NO_DISPATCH_EXTERNAL_CYCLES = 13
 
   def increments(events: MemoryPerfEvents): Seq[(Int, UInt)] = Seq(
     LSU_REQUESTS                -> events.lsuRequests,
@@ -21,7 +27,13 @@ object MemoryHpmEvent {
     LSU_BUSY_NO_DISPATCH_CYCLES -> events.lsuBusyNoDispatchCycles.asUInt,
     DTCM_READ_BYTES             -> events.dtcmReadBytes,
     DTCM_WRITE_BYTES            -> events.dtcmWriteBytes,
-    DTCM_CONFLICT_CYCLES        -> events.dtcmConflictCycles.asUInt
+    DTCM_CONFLICT_CYCLES        -> events.dtcmConflictCycles.asUInt,
+    EXTERNAL_READ_BYTES         -> events.externalReadBytes,
+    EXTERNAL_WRITE_BYTES        -> events.externalWriteBytes,
+    EXTERNAL_TRANSFERS          -> events.externalTransfers.asUInt,
+    EXTERNAL_OCCUPANCY          -> events.externalOccupancy,
+    EXTERNAL_BUSY_CYCLES        -> events.externalBusy.asUInt,
+    NO_DISPATCH_EXTERNAL_CYCLES -> (events.noDispatchCycles && events.externalBusy).asUInt
   )
 }
 
@@ -34,6 +46,13 @@ class MemoryPerfEvents(p: Parameters) extends Bundle {
   val dtcmReadBytes           = UInt(p.dbusSize.W)
   val dtcmWriteBytes          = UInt(p.dbusSize.W)
   val dtcmConflictCycles      = Bool()
+  val externalReadBytes       = UInt(p.dbusSize.W)
+  val externalWriteBytes      = UInt(p.dbusSize.W)
+  val externalTransfers       = Bool()
+  val externalOccupancy       = UInt(BitWidthForInt(p.lsuSlotTxidEntries + 1))
+
+  // Derived from occupancy so all external events share one definition of outstanding
+  def externalBusy: Bool = externalOccupancy =/= 0.U
 }
 
 class HartPmuEvents(p: Parameters) extends Bundle {
