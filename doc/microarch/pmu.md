@@ -13,6 +13,7 @@ read-only Zicntr/Zihpm shadows (`cycle`, `instret`, `hpmcounterN`) in `HartPmu`
 
 No programmable HPM counters are enabled by default.
 Set `Parameters.numProgrammableHpmCounters` or `EmitCore --numProgrammableHpmCounters=N`.
+Each `mhpmevent` selects one event from the table below.
 
 ## Control Registers
 
@@ -34,6 +35,37 @@ Set `Parameters.numProgrammableHpmCounters` or `EmitCore --numProgrammableHpmCou
 
 High halves and `mstatush` trap on RV64 (`CsrAddress.isSupported`).
 
+## Memory events
+
+Memory events are disabled by default. Set `Parameters.enableMemoryCounters = true`
+or `EmitCore --enableMemoryCounters=true` to enable.
+
+| ID | Event | Increment |
+| --- | --- | --- |
+| 0 | Disabled | 0 |
+| 1 | LSU requests | # memory instructions admitted to LSU queue (i.e. not including `FENCEI`, which is not enqueued) |
+| 2 | LSU queue full cycles | One per cycle when next eligible load/store cannot be enqueued because the LSU queue is full |
+| 3 | No-dispatch cycles | One per cycle in which no instruction dispatches |
+| 4 | LSU busy, no dispatch | Event 3 while the LSU holds queued or in-flight work. Upper bound on memory-bound cycles |
+
+### LSU queue full cycles
+
+Event 2 increments at most one per cycle when a load/store is next in dispatch order,
+all other eligibility checks pass (scoreboards, retirement-buffer space, control
+and vector checks), and the only reason it cannot continue is that there is no queue entry
+after older memory instructions.
+
+### Cycle breakdown
+
+Event 4 counts a subset of event 3, so each cycle falls in one of: dispatch (cycles minus
+event 3), non-memory stalls (3 minus 4) and LSU stalls (4).
+
+### Counting boundaries
+
+- Requests count once per instruction, including later-flushed requests. `FENCE.I` is excluded.
+- DMA transfers and instruction fetch do not use the LSU port.
+- Events count on the gated core clock, so like `mcycle` they stop while `WFI` gates it.
+
 ## Usage
 
 - Drain measured requests before freezing counters
@@ -47,5 +79,6 @@ bazel test \
   //hdl/chisel/src/coralnpu:coralnpu_hart_pmu_tests \
   //hdl/chisel/src/coralnpu:coralnpu_csr_tests \
   //hdl/chisel/src/coralnpu:coralnpu_decode_tests \
-  //tests/cocotb/csr_test:csr_test_verilator --build_tests_only
+  //tests/cocotb/csr_test:csr_test_verilator \
+  //tests/cocotb:memory_events_counters_test_verilator --build_tests_only
 ```

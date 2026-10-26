@@ -83,6 +83,7 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen
 
   // mhpmcounter3 onward, excluding mcycle and minstret
   var numProgrammableHpmCounters = 0
+  var enableMemoryCounters       = false
 
   // Enable extra logic for verification purposes.
   var enableVerification = false
@@ -219,6 +220,7 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen
   def augmentId(extraBits: Int): Parameters = {
     val newP = new Parameters(m, hartId, xlen)
     newP.numProgrammableHpmCounters = this.numProgrammableHpmCounters
+    newP.enableMemoryCounters = this.enableMemoryCounters
     newP.enableVerification = this.enableVerification
     newP.rawExposeDebugPorts = this.rawExposeDebugPorts
     newP.enableRvv = this.enableRvv

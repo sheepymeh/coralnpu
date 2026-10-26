@@ -227,6 +227,22 @@ class SCore(p: Parameters) extends Module {
   // Instruction counters
   pmu.io.events.nRetired := rob_io.nRetired
 
+  if (p.enableMemoryCounters) {
+    val memoryEvents = pmu.io.events.memory.get
+    // Queue admissions, including requests later flushed
+    memoryEvents.lsuRequests := PopCount(
+      lsu.io.req.map(x =>
+        x.fire &&
+          x.bits.op =/= LsuOp.FENCEI // FENCEI bypasses memory queue
+      )
+    )
+    memoryEvents.lsuQueueFullCycles := dispatch.io.lsuQueueFull.get
+    // Dispatch is in order, so nothing dispatches when lane 0 does not
+    val noDispatch = !dispatch.io.inst(0).ready
+    memoryEvents.noDispatchCycles        := noDispatch
+    memoryEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
+  }
+
   // ---------------------------------------------------------------------------
   // Control Status Unit
   csr.io.csr <> io.csr

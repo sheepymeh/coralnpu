@@ -1,6 +1,7 @@
 package coralnpu
 
 import chisel3._
+import chisel3.reflect.DataMirror
 import chisel3.simulator.scalatest.ChiselSim
 import org.scalatest.freespec.AnyFreeSpec
 
@@ -13,6 +14,12 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
     dut.io.csr.request.bits.write.poke(false.B)
     dut.io.csr.stopCycle.poke(false.B)
     dut.io.events.nRetired.poke(0.U)
+    dut.io.events.memory.foreach { events =>
+      DataMirror.collectLeafMembers(events).foreach {
+        case b: Bool => b.poke(false.B)
+        case u: UInt => u.poke(0.U)
+      }
+    }
     dut.clock.step()
   }
 
@@ -29,6 +36,128 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
     dut.io.csr.request.bits.write.poke(true.B)
     dut.clock.step()
     dut.io.csr.request.bits.write.poke(false.B)
+  }
+
+  "Memory events and PMU update ordering" in {
+    val p = new Parameters
+    p.numProgrammableHpmCounters = 4
+    p.enableMemoryCounters = true
+    simulate(new HartPmu(p)) { dut =>
+      initDut(dut)
+
+      def readCsr(address: CsrAddress.Type): BigInt = {
+        dut.io.csr.request.bits.address.poke(address.litValue.U)
+        dut.io.csr.response.readData.peek().litValue
+      }
+
+      def hpm: BigInt = {
+        val low = readCsr(CsrAddress.MHPMCOUNTER3)
+        low | (readCsr(CsrAddress.MHPMCOUNTER3H) << 32)
+      }
+
+      // Drive all sources to check selector isolation and increment sizes
+      val events = dut.io.events.memory.get
+      events.lsuRequests.poke(3.U)
+      events.lsuQueueFullCycles.poke(true.B)
+      events.noDispatchCycles.poke(true.B)
+      events.lsuBusyNoDispatchCycles.poke(true.B)
+      val inhibitAll = 0x7d
+      val enableHpm3 = 0x75
+      writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
+
+      // Disabled and unsupported selectors must not accumulate active events
+      def count(id: Int): BigInt = {
+        writeCsr(dut, CsrAddress.MHPMEVENT3, id)
+        writeCsr(dut, CsrAddress.MHPMCOUNTER3, 0)
+        writeCsr(dut, CsrAddress.MCOUNTINHIBIT, enableHpm3)
+        dut.clock.step(3)
+        writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
+        hpm
+      }
+      val cases = Seq(
+        MemoryHpmEvent.NONE                        -> 0,
+        MemoryHpmEvent.LSU_REQUESTS                -> 3,
+        MemoryHpmEvent.LSU_QUEUE_FULL_CYCLES       -> 1,
+        MemoryHpmEvent.NO_DISPATCH_CYCLES          -> 1,
+        MemoryHpmEvent.LSU_BUSY_NO_DISPATCH_CYCLES -> 1,
+        0xff                                       -> 0
+      )
+      for ((id, amount) <- cases) {
+        assert(count(id) == 4 * amount)
+        assert(readCsr(CsrAddress.MHPMEVENT3) == (if (amount == 0) 0 else id))
+      }
+
+      // Enable and selector writes take effect after their commit edge
+      writeCsr(dut, CsrAddress.MHPMEVENT3, MemoryHpmEvent.LSU_REQUESTS)
+      writeCsr(dut, CsrAddress.MCOUNTINHIBIT, enableHpm3)
+      assert(hpm == 0)
+
+      writeCsr(dut, CsrAddress.MHPMEVENT3, MemoryHpmEvent.LSU_QUEUE_FULL_CYCLES)
+      assert(hpm == 3)
+      dut.clock.step()
+      assert(hpm == 4)
+      writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
+      assert(hpm == 5)
+      dut.clock.step(3)
+      assert(hpm == 5)
+
+      // Software counter writes win over simultaneous events
+      writeCsr(dut, CsrAddress.MCOUNTINHIBIT, enableHpm3)
+      writeCsr(dut, CsrAddress.MHPMCOUNTER3, 99)
+      assert(hpm == 99)
+      dut.clock.step()
+      assert(hpm == 100)
+      writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
+
+      // Exercise RV32 carry and full 64-bit wrap with one increment
+      val initial = BigInt("fffffffffffffffe", 16)
+      writeCsr(dut, CsrAddress.MHPMCOUNTER3, initial & 0xffffffffL)
+      writeCsr(dut, CsrAddress.MHPMCOUNTER3H, initial >> 32)
+      writeCsr(dut, CsrAddress.MHPMEVENT3, MemoryHpmEvent.LSU_REQUESTS)
+      writeCsr(dut, CsrAddress.MCOUNTINHIBIT, enableHpm3)
+      dut.clock.step()
+      events.lsuRequests.poke(0.U)
+      assert(hpm == 1)
+      writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
+
+      // Reset clears event selection as well as accumulated count
+      dut.reset.poke(true.B)
+      dut.clock.step()
+      dut.reset.poke(false.B)
+      assert(readCsr(CsrAddress.MHPMEVENT3) == 0)
+      assert(hpm == 0)
+    }
+  }
+
+  "Disabling memory events preserves generic counters" in {
+    val p = new Parameters
+    p.numProgrammableHpmCounters = 1
+    p.enableMemoryCounters = false
+    assert(!p.augmentId(1).enableMemoryCounters)
+    assert(
+      EmitParametersHeader(p)
+        .replaceAll("\\s+", " ")
+        .contains("#define KP_enableMemoryCounters false")
+    )
+    simulate(new HartPmu(p)) { dut =>
+      initDut(dut)
+      assert(dut.io.events.memory.isEmpty)
+
+      // Every memory selector legalizes to disabled event 0
+      for (event <- 1 to MemoryHpmEvent.LSU_BUSY_NO_DISPATCH_CYCLES) {
+        writeCsr(dut, CsrAddress.MHPMEVENT3, event)
+        dut.io.csr.response.readData.expect(0.U)
+      }
+
+      // HPM storage remains software-writable without event sources
+      writeCsr(dut, CsrAddress.MHPMCOUNTER3, 99)
+      val before = dut.io.csr.status.cycle.peek().litValue
+      dut.io.events.nRetired.poke(2.U)
+      dut.clock.step(3)
+      dut.io.csr.response.readData.expect(99.U)
+      dut.io.csr.status.cycle.expect((before + 3).U)
+      dut.io.csr.status.instret.expect(6.U)
+    }
   }
 
   for (xlen <- Seq(32, 64)) {

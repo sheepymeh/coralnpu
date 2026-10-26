@@ -15,6 +15,7 @@
 package coralnpu
 
 import chisel3._
+import chisel3.reflect.DataMirror
 import chisel3.simulator.scalatest.ChiselSim
 import org.scalatest.freespec.AnyFreeSpec
 
@@ -50,6 +51,12 @@ class CsrSpec extends AnyFreeSpec with ChiselSim {
     dut.io.bru.in.halt.poke(false.B)
     dut.io.bru.in.fault.poke(false.B)
     dut.counters.nRetired.poke(0.U)
+    dut.counters.memory.foreach { events =>
+      DataMirror.collectLeafMembers(events).foreach {
+        case b: Bool => b.poke(false.B)
+        case u: UInt => u.poke(0.U)
+      }
+    }
     dut.io.dm.debug_req.poke(false.B)
     dut.io.dm.resume_req.poke(false.B)
     dut.io.dm.current_pc.poke(0.U)
@@ -102,6 +109,7 @@ class CsrSpec extends AnyFreeSpec with ChiselSim {
     s"RV$xlen HPM register bank with $numProgrammableCounters programmable counters" in {
       val parameters = new Parameters(xlen = xlen)
       parameters.numProgrammableHpmCounters = numProgrammableCounters
+      parameters.enableMemoryCounters = true
       parameters.enableFloat = true
       parameters.enableRvv = true
       parameters.enableVerification = true
@@ -149,9 +157,27 @@ class CsrSpec extends AnyFreeSpec with ChiselSim {
           assert(accessCsr(dut, alias) == cleared)
           if (xlen == 32) assert(accessCsr(dut, aliasHigh) == expected >> 32)
 
-          // Until events are added, selectors support only disabled event 0
-          assert(accessCsr(dut, selector, Some(wordMask)) == 0)
-          assert(accessCsr(dut, selector) == 0)
+          // RV64 selector validation must inspect upper bits before narrowing
+          if (xlen == 64) {
+            val invalidId = (BigInt(1) << 32) | MemoryHpmEvent.LSU_REQUESTS
+            assert(accessCsr(dut, selector, Some(invalidId)) == 0)
+            assert(accessCsr(dut, selector) == 0)
+          }
+
+          // Event routing and inhibition work at both ends of the implemented bank
+          val eventId = if (implemented) MemoryHpmEvent.LSU_REQUESTS else MemoryHpmEvent.NONE
+          assert(accessCsr(dut, selector, Some(MemoryHpmEvent.LSU_REQUESTS)) == eventId)
+          assert(accessCsr(dut, selector) == eventId)
+          if (implemented) {
+            val events = dut.counters.memory.get
+            val slot   = low.litValue.toInt & 31
+            accessCsr(dut, CsrAddress.MCOUNTINHIBIT, Some(inhibitMask.clearBit(slot)))
+            events.lsuRequests.poke(3.U)
+            dut.clock.step(2)
+            events.lsuRequests.poke(0.U)
+            assert(accessCsr(dut, alias) == ((cleared + 6) & wordMask))
+            accessCsr(dut, CsrAddress.MCOUNTINHIBIT, Some(inhibitMask))
+          }
         }
 
         if (numProgrammableCounters == 4) {
@@ -890,7 +916,7 @@ class CsrSpec extends AnyFreeSpec with ChiselSim {
         // Zero-counter configuration keeps HPM CSRs accessible and zero-backed
         accessCsr(dut, CsrAddress.MHPMCOUNTER3, Some(99))
         assert(accessCsr(dut, CsrAddress.HPMCOUNTER3) == 0)
-        accessCsr(dut, CsrAddress.MHPMEVENT3, Some(1))
+        accessCsr(dut, CsrAddress.MHPMEVENT3, Some(MemoryHpmEvent.LSU_REQUESTS))
         assert(accessCsr(dut, CsrAddress.MHPMEVENT3) == 0)
 
         // Counter writes remain effective while counting is inhibited

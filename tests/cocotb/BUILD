@@ -776,6 +776,11 @@ coralnpu_v2_binary(
     itcm_size_kbytes = 1024,
 )
 
+coralnpu_v2_binary(
+    name = "memory_events",
+    srcs = ["memory_events.cc"],
+)
+
 # This test is used for baseline vector power analysis.
 coralnpu_v2_binary(
     name = "nop_test",
@@ -964,6 +969,19 @@ coralflow_test(
     deps = [
         "//sw/utils:metrics",
         requirement("ml_dtypes"),
+        "@bazel_tools//tools/python/runfiles",
+    ],
+)
+
+coralflow_test(
+    name = "memory_events_counters_test",
+    size = "medium",
+    srcs = ["memory_events_test.py"],
+    elf = ":memory_events.elf",
+    targets = ["verilator"],
+    testcases = ["memory_events_counters_test"],
+    verilator_model = "//tests/cocotb/memory_events_model:model",
+    deps = [
         "@bazel_tools//tools/python/runfiles",
     ],
 )
