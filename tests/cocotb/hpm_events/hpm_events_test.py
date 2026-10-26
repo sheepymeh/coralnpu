@@ -28,10 +28,22 @@ EVENTS: Final = (
     "dtcm_read_bytes",
     "dtcm_write_bytes",
     "dtcm_conflicts",
+    "external_read_bytes",
+    "external_write_bytes",
+    "external_transfers",
+    "external_occupancy",
+    "external_busy",
+    "no_dispatch_external",
 )
 HPM_COUNTERS: Final = 29
+EXTMEM_BASE: Final = 0x20000000
 # LSU transfers per memory kernel, DMA kernels add register accesses
 KERNEL_TRANSFERS: Final = 32
+# Cycles an external request spends in the core and testbench with no memory delay, 2 of them in
+# the testbench handshake (CoreMiniAxiInterface). Measured as external_occupancy /
+# KERNEL_TRANSFERS minus the delay: reads at 8 and 24 cycles of delay, writes at 0 and 16
+EXTMEM_READ_OVERHEAD_CYCLES: Final = 4
+EXTMEM_WRITE_OVERHEAD_CYCLES: Final = 5
 
 
 @dataclass(frozen=True)
@@ -53,10 +65,34 @@ LOCAL_TRAFFIC: Final[Mapping[str, Expected]] = {
 }
 
 
+def _read_latency(fixture: Fixture) -> int:
+    delay = int(fixture.core_mini_axi.read_delay_cycles)
+    return delay + EXTMEM_READ_OVERHEAD_CYCLES
+
+
+def _write_latency(fixture: Fixture) -> int:
+    delay = int(fixture.core_mini_axi.write_delay_cycles)
+    return delay + EXTMEM_WRITE_OVERHEAD_CYCLES
+
+
+def _external_traffic(latency: int) -> dict[str, Expected]:
+    """Requests that leave the core, each outstanding for latency cycles"""
+    occupancy = KERNEL_TRANSFERS * latency
+    return {
+        "lsu_requests": KERNEL_TRANSFERS,
+        "external_transfers": KERNEL_TRANSFERS,
+        "external_occupancy": occupancy,
+        "external_busy": POSITIVE,
+        "lsu_busy_no_dispatch": POSITIVE,
+        "no_dispatch_external": POSITIVE,
+    }
+
+
 async def _run(
     fixture: Fixture,
     group: str,
     kernel: str,
+    extmem_buffer: bool = False,
     host_writes: bool = False,
 ) -> Row:
     """Run kernel from group's ELF, return counters by event name"""
@@ -64,6 +100,7 @@ async def _run(
     elf = runfiles.Create().Rlocation(path)
     symbols = [
         "g_kernel",
+        "g_buffer",
         "g_events",
         "g_results",
         "g_scratch",
@@ -75,6 +112,8 @@ async def _run(
     events = np.zeros(HPM_COUNTERS, dtype=np.uint32)
     events[:len(EVENTS)] = np.arange(1, len(EVENTS) + 1)
     await fixture.write("g_events", events)
+    if extmem_buffer:
+        await fixture.write_word("g_buffer", EXTMEM_BASE)
 
     if host_writes:
         # coralflow has no API for traffic during a run, drive the AXI slave directly
@@ -103,10 +142,13 @@ async def _run(
 
 def _check_invariants(row: Row) -> None:
     """Relations every kernel satisfies"""
+    assert row["external_busy"] <= row["external_occupancy"], row
     # Stall attribution nests
     assert (
-        row["lsu_busy_no_dispatch"] <= row["no_dispatch"] <= row["cycles"]
+        row["no_dispatch_external"] <= row["lsu_busy_no_dispatch"] <=
+        row["no_dispatch"] <= row["cycles"]
     ), row
+    assert row["no_dispatch_external"] <= row["external_busy"], row
 
 
 def _check(row: Row, **expected: Expected) -> None:
@@ -190,7 +232,76 @@ async def host_conflicts(fixture: Fixture) -> Row:
     return row
 
 
+async def external_loads(fixture: Fixture) -> Row:
+    row = await _run(
+        fixture, "scalar", "independent_loads", extmem_buffer=True
+    )
+    _check(
+        row,
+        **_external_traffic(_read_latency(fixture)),
+        external_read_bytes=128,
+        lsu_queue_full=POSITIVE,
+    )
+    return row
+
+
+# Dependent loads expose all external latency
+async def external_pointer_chase(fixture: Fixture) -> Row:
+    row = await _run(fixture, "scalar", "pointer_chase", extmem_buffer=True)
+    _check(
+        row,
+        **_external_traffic(_read_latency(fixture)),
+        external_read_bytes=128,
+    )
+    occupancy = row["external_occupancy"]
+    assert row["no_dispatch_external"] == row["external_busy"] == occupancy, row
+    return row
+
+
+async def external_stores(fixture: Fixture) -> Row:
+    row = await _run(
+        fixture, "scalar", "independent_stores", extmem_buffer=True
+    )
+    _check(
+        row,
+        **_external_traffic(_write_latency(fixture)),
+        external_write_bytes=128,
+        lsu_queue_full=POSITIVE,
+    )
+    await _expect_words(fixture, EXTMEM_BASE, 8, 42)
+    return row
+
+
+async def external_partial_stores(fixture: Fixture) -> Row:
+    row = await _run(fixture, "scalar", "partial_stores", extmem_buffer=True)
+    _check(
+        row,
+        **_external_traffic(_write_latency(fixture)),
+        external_write_bytes=64,
+        lsu_queue_full=POSITIVE,
+    )
+    return row
+
+
+async def external_vector_loads(fixture: Fixture) -> Row:
+    row = await _run(fixture, "vector", "vector_loads", extmem_buffer=True)
+    _check(
+        row,
+        **_external_traffic(_read_latency(fixture)),
+        external_read_bytes=512,
+        lsu_queue_full=POSITIVE,
+    )
+    return row
+
+
 Case: TypeAlias = Callable[[Fixture], Awaitable[Row]]
+EXTERNAL_CASES: Final[tuple[Case, ...]] = (
+    external_loads,
+    external_pointer_chase,
+    external_stores,
+    external_partial_stores,
+    external_vector_loads,
+)
 CASES: Final[tuple[Case, ...]] = (
     no_memory,
     independent_loads,
@@ -200,6 +311,7 @@ CASES: Final[tuple[Case, ...]] = (
     vector_loads,
     vector_stores,
     host_conflicts,
+    *EXTERNAL_CASES,
 )
 
 
@@ -213,9 +325,15 @@ async def _run_cases(
              output).write_text(json.dumps(results, indent=2) + "\n")
 
 
-@coralflow_test
+@coralflow_test(read_delay_cycles=8)
 async def counters_test(fixture: Fixture) -> None:
     await _run_cases(fixture, CASES, "counters.json")
+
+
+# Longer memory delays add one cycle of external latency per cycle of delay
+@coralflow_test(read_delay_cycles=24, write_delay_cycles=16)
+async def delay_test(fixture: Fixture) -> None:
+    await _run_cases(fixture, EXTERNAL_CASES, "delay.json")
 
 
 if __name__ == "__main__":
