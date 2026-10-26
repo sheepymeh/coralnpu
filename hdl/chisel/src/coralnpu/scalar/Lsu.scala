@@ -20,6 +20,10 @@ import bus._
 import common._
 import coralnpu.rvv._
 
+class LsuPerfEvents(p: Parameters) extends Bundle {
+  val requests = UInt(unsignedBitLength(p.instructionLanes).W)
+}
+
 class Lsu(p: Parameters) extends Module {
   val io = IO(new Bundle {
     // Instruction dispatch.
@@ -57,6 +61,7 @@ class Lsu(p: Parameters) extends Module {
     val active        = Output(Bool())
     val storeComplete = Output(Valid(UInt(p.programCounterBits.W)))
     val pipelineFlush = Input(Bool())
+    val perfEvents    = Option.when(p.enableHpmEvents)(Output(new LsuPerfEvents(p)))
   })
 }
 
@@ -2230,6 +2235,12 @@ class LsuV3(p: Parameters) extends Lsu(p) {
         -> MakeValid(true.B, FlushCmd(p, io.req(0).bits))
     )
   )
+
+  if (p.enableHpmEvents) {
+    val events = io.perfEvents.get
+    // Queue admissions, including requests later flushed
+    events.requests := rs.io.enqValid
+  }
 
   io.rd := slot.io.intWriteback
   io.rd_flt.zip(slot.io.floatWriteback).foreach { case (out, in) => out := in }

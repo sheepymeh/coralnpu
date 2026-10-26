@@ -4,8 +4,32 @@ import chisel3._
 import chisel3.util._
 import common.{MuxOR, MuxUpTo1H}
 
+object HpmEvent {
+  val NONE                        = 0
+  val LSU_REQUESTS                = 1
+  val LSU_QUEUE_FULL_CYCLES       = 2
+  val NO_DISPATCH_CYCLES          = 3
+  val LSU_BUSY_NO_DISPATCH_CYCLES = 4
+
+  def increments(events: HpmEvents): Seq[(Int, UInt)] = Seq(
+    LSU_REQUESTS                -> events.lsuRequests,
+    LSU_QUEUE_FULL_CYCLES       -> events.lsuQueueFullCycles.asUInt,
+    NO_DISPATCH_CYCLES          -> events.noDispatchCycles.asUInt,
+    LSU_BUSY_NO_DISPATCH_CYCLES -> events.lsuBusyNoDispatchCycles.asUInt
+  )
+}
+
+// Per-cycle increments, Bool events add 0/1 without local state
+class HpmEvents(p: Parameters) extends Bundle {
+  val lsuRequests             = UInt(unsignedBitLength(p.instructionLanes).W)
+  val lsuQueueFullCycles      = Bool()
+  val noDispatchCycles        = Bool()
+  val lsuBusyNoDispatchCycles = Bool()
+}
+
 class HartPmuEvents(p: Parameters) extends Bundle {
   val nRetired = UInt(unsignedBitLength(p.retirementLanes).W)
+  val hpm      = Option.when(p.enableHpmEvents)(new HpmEvents(p))
 }
 
 class PmuCsrRequest(p: Parameters) extends Bundle {
@@ -48,6 +72,10 @@ class HartPmu(p: Parameters) extends Module {
       p.numProgrammableHpmCounters <= PmuCsrAddress.maxProgrammableCounters,
     s"numProgrammableHpmCounters must be between 0 and ${PmuCsrAddress.maxProgrammableCounters}"
   )
+  require(
+    !p.enableHpmEvents || p.numProgrammableHpmCounters > 0,
+    "enableHpmEvents needs numProgrammableHpmCounters > 0"
+  )
 
   val io = IO(new Bundle {
     val csr    = Flipped(new PmuCsrIO(p))
@@ -59,7 +87,7 @@ class HartPmu(p: Parameters) extends Module {
   val write   = request.valid && request.bits.write && address.writable
 
   // Append subsystem event tables here, IDs drive both validation and increment selection
-  val eventIncrements = Seq(0 -> 0.U)
+  val eventIncrements = Seq(0 -> 0.U) ++ io.events.hpm.toSeq.flatMap(HpmEvent.increments)
   val eventIds        = eventIncrements.map(_._1)
   require(eventIds.distinct.size == eventIds.size, "PMU event IDs must be unique")
   require(eventIds.forall(_ >= 0), "PMU event IDs must be nonnegative")
