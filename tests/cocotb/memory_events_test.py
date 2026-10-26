@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 
 from bazel_tools.tools.python.runfiles import runfiles
+import cocotb
 import numpy as np
 
 from coralnpu_test_utils.coralflow.runner import (
@@ -32,6 +33,9 @@ EVENTS = (
     "lsu_queue_full",
     "no_dispatch",
     "lsu_busy_no_dispatch",
+    "dtcm_read_bytes",
+    "dtcm_write_bytes",
+    "dtcm_conflicts",
 )
 MAX_EVENTS = 29
 TRANSFERS = 32
@@ -44,6 +48,7 @@ class Case:
     read_bytes: int = 0
     write_bytes: int = 0
     dependent: bool = False  # each load waits for the previous one
+    host_writes: bool = False  # host writes DTCM during the window
 
 
 CASES = (
@@ -53,6 +58,8 @@ CASES = (
     Case("independent_stores", 2, write_bytes=128),
     Case("vector_loads", 3, read_bytes=512),
     Case("vector_stores", 4, write_bytes=512),
+    Case("partial_stores", 6, write_bytes=64),
+    Case("host_conflicts", 0, read_bytes=128, host_writes=True),
 )
 
 
@@ -66,6 +73,7 @@ async def _run_case(fixture, case):
             "g_events",
             "g_results",
             "g_scratch",
+            "g_host_scratch",
         ],
     )
     await fixture.write_word("g_kernel", case.kernel)
@@ -73,7 +81,23 @@ async def _run_case(fixture, case):
     events[:len(EVENTS)] = np.arange(1, len(EVENTS) + 1)
     await fixture.write("g_events", events)
 
-    await fixture.run_to_halt(timeout_cycles=50000)
+    if case.host_writes:
+        # coralflow has no API for traffic during a run, drive the AXI slave directly
+        axi = fixture.core_mini_axi
+        await axi.execute_from(fixture.entry_point)
+        done = False
+
+        async def host_writes():
+            while not done:
+                # Bursts hold the DTCM bank for one cycle per beat
+                await fixture.write("g_host_scratch", bytes(256))
+
+        writer = cocotb.start_soon(host_writes())
+        await axi.wait_for_halted(timeout_cycles=50000)
+        done = True
+        await writer
+    else:
+        await fixture.run_to_halt(timeout_cycles=50000)
 
     values = await fixture.read(
         "g_results", dtype=np.uint64, shape=(2 + MAX_EVENTS, )
@@ -102,6 +126,9 @@ def _check(case, row):
     transfers = TRANSFERS if memory else 0
 
     expect("lsu_requests", transfers)
+    expect("dtcm_read_bytes", case.read_bytes)
+    expect("dtcm_write_bytes", case.write_bytes)
+    holds((row["dtcm_conflicts"] > 0) == case.host_writes)
 
     # Stall attribution nests, and only memory work can keep the LSU busy
     holds(row["lsu_busy_no_dispatch"] <= row["no_dispatch"] <= row["cycles"])

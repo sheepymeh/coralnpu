@@ -7,6 +7,7 @@ enum Kernel {
   kVectorLoads,
   kVectorStores,
   kNoMemory,
+  kPartialStores,
 };
 
 // mhpmcounter3-31
@@ -18,6 +19,8 @@ volatile uint32_t g_buffer             = UINT32_MAX;
 volatile uint32_t g_events[kMaxEvents] = {UINT32_MAX};
 volatile uint64_t g_results[2 + kMaxEvents];
 alignas(128) uint32_t g_scratch[32];
+// Host writes here while the core runs, competing with the LSU for DTCM
+alignas(16) volatile uint32_t g_host_scratch[64];
 
 template <unsigned Address>
 static void write_csr(uint32_t value) {
@@ -120,6 +123,22 @@ static void independent_stores(uint32_t *buffer) {
       : "t0", "t3", "t6", "memory");
 }
 
+// 1 + 2 + 4 + 1 enabled bytes per group
+static void partial_stores(uint32_t *buffer) {
+  asm volatile(
+      "mv t3, %0\n"
+      "li t0, 42\n" WINDOW_BEGIN
+      ".rept 8\n"
+      "sb t0, 0(t3)\n"
+      "sh t0, 2(t3)\n"
+      "sw t0, 4(t3)\n"
+      "sb t0, 9(t3)\n"
+      ".endr\n" WINDOW_END
+      :
+      : "r"(buffer)
+      : "t0", "t3", "t6", "memory");
+}
+
 #define VECTOR_SETUP                    \
   "vsetivli zero, 4, e32, m1, ta, ma\n" \
   "mv a0, %0\n"                         \
@@ -208,6 +227,9 @@ int main() {
       break;
     case kNoMemory:
       no_memory();
+      break;
+    case kPartialStores:
+      partial_stores(buffer);
       break;
     default:
       return 1;

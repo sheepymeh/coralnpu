@@ -10,12 +10,18 @@ object MemoryHpmEvent {
   val LSU_QUEUE_FULL_CYCLES       = 2
   val NO_DISPATCH_CYCLES          = 3
   val LSU_BUSY_NO_DISPATCH_CYCLES = 4
+  val DTCM_READ_BYTES             = 5
+  val DTCM_WRITE_BYTES            = 6
+  val DTCM_CONFLICT_CYCLES        = 7
 
   def increments(events: MemoryPerfEvents): Seq[(Int, UInt)] = Seq(
     LSU_REQUESTS                -> events.lsuRequests,
     LSU_QUEUE_FULL_CYCLES       -> events.lsuQueueFullCycles.asUInt,
     NO_DISPATCH_CYCLES          -> events.noDispatchCycles.asUInt,
-    LSU_BUSY_NO_DISPATCH_CYCLES -> events.lsuBusyNoDispatchCycles.asUInt
+    LSU_BUSY_NO_DISPATCH_CYCLES -> events.lsuBusyNoDispatchCycles.asUInt,
+    DTCM_READ_BYTES             -> events.dtcmReadBytes,
+    DTCM_WRITE_BYTES            -> events.dtcmWriteBytes,
+    DTCM_CONFLICT_CYCLES        -> events.dtcmConflictCycles.asUInt
   )
 }
 
@@ -25,6 +31,9 @@ class MemoryPerfEvents(p: Parameters) extends Bundle {
   val lsuQueueFullCycles      = Bool()
   val noDispatchCycles        = Bool()
   val lsuBusyNoDispatchCycles = Bool()
+  val dtcmReadBytes           = UInt(p.dbusSize.W)
+  val dtcmWriteBytes          = UInt(p.dbusSize.W)
+  val dtcmConflictCycles      = Bool()
 }
 
 class HartPmuEvents(p: Parameters) extends Bundle {

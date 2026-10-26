@@ -47,6 +47,9 @@ or `EmitCore --enableMemoryCounters=true` to enable.
 | 2 | LSU queue full cycles | One per cycle when next eligible load/store cannot be enqueued because the LSU queue is full |
 | 3 | No-dispatch cycles | One per cycle in which no instruction dispatches |
 | 4 | LSU busy, no dispatch | Event 3 while the LSU holds queued or in-flight work. Upper bound on memory-bound cycles |
+| 5 | DTCM read bytes | Requested bytes per accepted LSU read to the DTCM region |
+| 6 | DTCM write bytes | Enabled bytes per accepted LSU write to the DTCM region according to mask |
+| 7 | DTCM conflict cycles | One per cycle an LSU request to the DTCM region waits with `ready=0`, e.g. losing bank arbitration or waiting for a bank response to drain |
 
 ### LSU queue full cycles
 
@@ -63,6 +66,7 @@ event 3), non-memory stalls (3 minus 4) and LSU stalls (4).
 ### Counting boundaries
 
 - Requests count once per instruction, including later-flushed requests. `FENCE.I` is excluded.
+- Memory events observe the LSU TL-UL request channel and classify requests by address.
 - DMA transfers and instruction fetch do not use the LSU port.
 - Events count on the gated core clock, so like `mcycle` they stop while `WFI` gates it.
 
