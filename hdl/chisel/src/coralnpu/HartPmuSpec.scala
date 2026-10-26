@@ -64,6 +64,10 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
       events.dtcmReadBytes.poke(p.lsuDataBytes.U)
       events.dtcmWriteBytes.poke(17.U)
       events.dtcmConflictCycles.poke(true.B)
+      events.externalReadBytes.poke(5.U)
+      events.externalWriteBytes.poke(9.U)
+      events.externalTransfers.poke(true.B)
+      events.externalOccupancy.poke(2.U)
       val inhibitAll = 0x7d
       val enableHpm3 = 0x75
       writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
@@ -86,12 +90,24 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
         HpmEvent.DTCM_READ_BYTES             -> p.lsuDataBytes,
         HpmEvent.DTCM_WRITE_BYTES            -> 17,
         HpmEvent.DTCM_CONFLICT_CYCLES        -> 1,
+        HpmEvent.EXTERNAL_READ_BYTES         -> 5,
+        HpmEvent.EXTERNAL_WRITE_BYTES        -> 9,
+        HpmEvent.EXTERNAL_TRANSFERS          -> 1,
+        HpmEvent.EXTERNAL_OCCUPANCY          -> 2,
+        HpmEvent.EXTERNAL_BUSY_CYCLES        -> 1,
+        HpmEvent.NO_DISPATCH_EXTERNAL_CYCLES -> 1,
         0xff                                 -> 0
       )
       for ((id, amount) <- cases) {
         assert(count(id) == 4 * amount)
         assert(readCsr(CsrAddress.MHPMEVENT3) == (if (amount == 0) 0 else id))
       }
+
+      // Derived external events need outstanding requests
+      events.externalOccupancy.poke(0.U)
+      assert(count(HpmEvent.EXTERNAL_BUSY_CYCLES) == 0)
+      assert(count(HpmEvent.NO_DISPATCH_EXTERNAL_CYCLES) == 0)
+      events.externalOccupancy.poke(2.U)
 
       // Enable and selector writes take effect after their commit edge
       writeCsr(dut, CsrAddress.MHPMEVENT3, HpmEvent.LSU_REQUESTS)
@@ -156,7 +172,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
       assert(dut.io.events.hpm.isEmpty)
 
       // Every memory selector legalizes to disabled event 0
-      for (event <- 1 to HpmEvent.DTCM_CONFLICT_CYCLES) {
+      for (event <- 1 to HpmEvent.NO_DISPATCH_EXTERNAL_CYCLES) {
         writeCsr(dut, CsrAddress.MHPMEVENT3, event)
         dut.io.csr.response.readData.expect(0.U)
       }
