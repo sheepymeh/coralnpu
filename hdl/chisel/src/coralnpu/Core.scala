@@ -93,6 +93,8 @@ object EmitCore extends App {
       p.icacheSizeKBytes = arg.split("=")(1).toInt
     } else if (arg.startsWith("--xlen")) {
       p.xlen = arg.split("=")(1).toInt
+    } else if (arg.startsWith("--numProgrammableHpmCounters=")) {
+      p.numProgrammableHpmCounters = arg.split("=")(1).toInt
     } else if (arg.startsWith("--moduleName")) {
       moduleName = arg.split("=")(1)
     } else if (arg.startsWith("--fetchDataBits")) {
