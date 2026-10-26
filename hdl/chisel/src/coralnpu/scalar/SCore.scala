@@ -241,6 +241,26 @@ class SCore(p: Parameters) extends Module {
     val noDispatch = !dispatch.io.inst(0).ready
     hpmEvents.noDispatchCycles        := noDispatch
     hpmEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
+
+    // Classify LSU TL-UL requests by address
+    val tl_a    = io.tlul_lsu.a
+    val isWrite = tl_a.bits.opcode === TLULOpcodesA.PutFullData.asUInt ||
+      tl_a.bits.opcode === TLULOpcodesA.PutPartialData.asUInt
+    def inRegions(types: MemoryRegionType.Type*): Bool =
+      p.m
+        .filter(r => types.contains(r.memType))
+        .map(_.contains(tl_a.bits.address))
+        .foldLeft(false.B)(_ || _)
+    val inDtcm       = inRegions(MemoryRegionType.DMEM)
+    val requestBytes = 1.U << tl_a.bits.size
+
+    // Count bytes only on request accept, not on every wait cycle
+    hpmEvents.dtcmReadBytes  := MuxOR(tl_a.fire && inDtcm && !isWrite, requestBytes)
+    hpmEvents.dtcmWriteBytes := MuxOR(
+      tl_a.fire && inDtcm && isWrite,
+      PopCount(tl_a.bits.mask) // count only bytes actually written
+    )
+    hpmEvents.dtcmConflictCycles := tl_a.valid && inDtcm && !tl_a.ready
   }
 
   // ---------------------------------------------------------------------------
