@@ -46,6 +46,22 @@ KERNEL(independent_stores) {
       : "t0", "t3", "t6", "memory");
 }
 
+// 1 + 2 + 4 + 1 enabled bytes per group
+KERNEL(partial_stores) {
+  asm volatile(
+      "mv t3, %0\n"
+      "li t0, 42\n" WINDOW_BEGIN
+      ".rept 8\n"
+      "sb t0, 0(t3)\n"
+      "sh t0, 2(t3)\n"
+      "sw t0, 4(t3)\n"
+      "sb t0, 9(t3)\n"
+      ".endr\n" WINDOW_END
+      :
+      : "r"(buffer)
+      : "t0", "t3", "t6", "memory");
+}
+
 KERNEL(no_memory) {
   asm volatile(WINDOW_BEGIN
                ".rept 32\n"
