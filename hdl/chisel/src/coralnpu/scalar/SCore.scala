@@ -214,46 +214,48 @@ class SCore(p: Parameters) extends Module {
   // Instruction counters
   pmu.io.events.nRetired := rob_io.nRetired
 
-  // Events in core fabric clock domain
-  // Cross-domain crossing required for DMA/host activity
-  val memoryEvents = pmu.io.events.memory
-  // Queue admissions, including requests later flushed
-  memoryEvents.lsuRequests := PopCount(
-    lsu.io.req.map(x =>
-      x.fire &&
-        x.bits.op =/= LsuOp.FENCEI // FENCEI also handles WFI, both bypass memory queue
+  if (p.enableMemoryCounters) {
+    // Events in core fabric clock domain
+    // Cross-domain crossing required for DMA/host activity
+    val memoryEvents = pmu.io.events.memory.get
+    // Queue admissions, including requests later flushed
+    memoryEvents.lsuRequests := PopCount(
+      lsu.io.req.map(x =>
+        x.fire &&
+          x.bits.op =/= LsuOp.FENCEI // FENCEI also handles WFI, both bypass memory queue
+      )
     )
-  )
-  memoryEvents.lsuStallCycles := dispatch.io.lsuStall
+    memoryEvents.lsuStallCycles := dispatch.io.lsuStall.get
 
-  // Classify LSU TL-UL requests by address. Only core-local regions are
-  // internal, anything else leaves through the external bus.
-  val a       = io.tlul_lsu.a
-  val isWrite = a.bits.opcode === TLULOpcodesA.PutFullData.asUInt ||
-    a.bits.opcode === TLULOpcodesA.PutPartialData.asUInt
-  def inRegions(types: MemoryRegionType.Type*): Bool =
-    p.m
-      .filter(r => types.contains(r.memType))
-      .map(_.contains(a.bits.address))
-      .foldLeft(false.B)(_ || _)
-  val inDtcm     = inRegions(MemoryRegionType.DMEM)
-  val isExternal = !inRegions(
-    MemoryRegionType.IMEM,
-    MemoryRegionType.DMEM,
-    MemoryRegionType.Peripheral,
-    MemoryRegionType.Dma
-  )
-  val requestBytes = 1.U << a.bits.size
+    // Classify LSU TL-UL requests by address. Only core-local regions are
+    // internal, anything else leaves through the external bus.
+    val a       = io.tlul_lsu.a
+    val isWrite = a.bits.opcode === TLULOpcodesA.PutFullData.asUInt ||
+      a.bits.opcode === TLULOpcodesA.PutPartialData.asUInt
+    def inRegions(types: MemoryRegionType.Type*): Bool =
+      p.m
+        .filter(r => types.contains(r.memType))
+        .map(_.contains(a.bits.address))
+        .foldLeft(false.B)(_ || _)
+    val inDtcm     = inRegions(MemoryRegionType.DMEM)
+    val isExternal = !inRegions(
+      MemoryRegionType.IMEM,
+      MemoryRegionType.DMEM,
+      MemoryRegionType.Peripheral,
+      MemoryRegionType.Dma
+    )
+    val requestBytes = 1.U << a.bits.size
 
-  // Count bytes only on request accept, not on every wait cycle
-  memoryEvents.dtcmReadBytes  := MuxOR(a.fire && inDtcm && !isWrite, requestBytes)
-  memoryEvents.dtcmWriteBytes := MuxOR(
-    a.fire && inDtcm && isWrite,
-    PopCount(a.bits.mask) // count only bytes actually written
-  )
-  memoryEvents.externalWaitCycles := a.valid && isExternal && !a.ready
-  memoryEvents.externalReadBytes  := MuxOR(a.fire && isExternal && !isWrite, requestBytes)
-  memoryEvents.externalWriteBytes := MuxOR(a.fire && isExternal && isWrite, PopCount(a.bits.mask))
+    // Count bytes only on request accept, not on every wait cycle
+    memoryEvents.dtcmReadBytes  := MuxOR(a.fire && inDtcm && !isWrite, requestBytes)
+    memoryEvents.dtcmWriteBytes := MuxOR(
+      a.fire && inDtcm && isWrite,
+      PopCount(a.bits.mask) // count only bytes actually written
+    )
+    memoryEvents.externalWaitCycles := a.valid && isExternal && !a.ready
+    memoryEvents.externalReadBytes  := MuxOR(a.fire && isExternal && !isWrite, requestBytes)
+    memoryEvents.externalWriteBytes := MuxOR(a.fire && isExternal && isWrite, PopCount(a.bits.mask))
+  }
 
   // ---------------------------------------------------------------------------
   // Control Status Unit
