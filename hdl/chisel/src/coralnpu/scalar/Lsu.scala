@@ -20,6 +20,12 @@ import bus._
 import common._
 import coralnpu.rvv._
 
+class LsuPerfEvents(p: Parameters) extends Bundle {
+  val busTransfers         = Bool()
+  val busWaitCycles        = UInt(BitWidthForInt(p.lsuSlotTxidEntries + 1))
+  val backlogBusIdleCycles = Bool()
+}
+
 class Lsu(p: Parameters) extends Module {
   val io = IO(new Bundle {
     // Instruction dispatch.
@@ -56,6 +62,7 @@ class Lsu(p: Parameters) extends Module {
     val active        = Output(Bool())
     val storeComplete = Output(Valid(UInt(p.programCounterBits.W)))
     val pipelineFlush = Input(Bool())
+    val memoryPerf    = Option.when(p.enableMemoryCounters)(Output(new LsuPerfEvents(p)))
   })
 }
 
@@ -2206,6 +2213,19 @@ class LsuV3(p: Parameters) extends Lsu(p) {
         -> MakeValid(true.B, FlushCmd(io.req(0).bits))
     )
   )
+
+  if (p.enableMemoryCounters) {
+    val events = io.memoryPerf.get
+
+    // Requests are pipelined, so the request channel alone hides response latency.
+    // Track transactions accepted but not yet answered.
+    val inFlight = RegInit(0.U(BitWidthForInt(p.lsuSlotTxidEntries)))
+    inFlight := inFlight + slot.io.busReq.fire.asUInt - slot.io.busResp.valid.asUInt
+
+    events.busTransfers         := slot.io.busReq.fire
+    events.busWaitCycles        := inFlight +& (slot.io.busReq.valid && !slot.io.busReq.ready)
+    events.backlogBusIdleCycles := slot.io.uop.valid && !slot.io.busReq.valid && inFlight === 0.U
+  }
 
   io.rd     := slot.io.intWriteback
   io.rd_flt := slot.io.floatWriteback.getOrElse(MakeInvalid(new FloatRegfileWriteDataIO(p)))

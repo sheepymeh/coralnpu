@@ -226,6 +226,10 @@ class SCore(p: Parameters) extends Module {
       )
     )
     memoryEvents.lsuStallCycles := dispatch.io.lsuStall.get
+    val lsuEvents = lsu.io.memoryPerf.get
+    memoryEvents.lsuBusTransfers         := lsuEvents.busTransfers
+    memoryEvents.lsuBusWaitCycles        := lsuEvents.busWaitCycles
+    memoryEvents.lsuBacklogBusIdleCycles := lsuEvents.backlogBusIdleCycles
 
     // Classify LSU TL-UL requests by address. Only core-local regions are
     // internal, anything else leaves through the external bus.

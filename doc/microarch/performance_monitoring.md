@@ -21,6 +21,9 @@ contiguous slots. Each `mhpmevent` selects one event from the table below.
 | 5 | External data-bus wait cycles | One per cycle an external LSU request is pending with `ready=0`. Request-channel backpressure only, excludes response latency |
 | 6 | External data-bus read bytes | Requested bytes per accepted external LSU read |
 | 7 | External data-bus write bytes | Enabled bytes per accepted external LSU write according to mask |
+| 8 | LSU bus transfers | # LSU transactions accepted by the bus, not necessarily complete |
+| 9 | LSU bus wait cycles | Per cycle, # LSU transactions accepted but not yet answered, plus 1 while a request is stalled (`valid && !ready`). Sums to total bus latency across transactions |
+| 10 | LSU backlog with idle bus | LSU internal stall, when the queue is non-empty but no LSU request is pending or in flight, i.e. LSU performing internal processing |
 
 ### LSU stall cycles
 
@@ -31,11 +34,15 @@ after older memory instructions.
 
 ### Counting boundaries
 
-Requests count once per instruction, including later-flushed requests. `FENCE.I`
-and `WFI` flush operations are excluded. Bus transfers count on `fire` (`valid && ready`).
-Memory events observe the LSU TL-UL request channel and classify requests by address.
-Requests outside the ITCM, DTCM, CSR and DMA regions are external, including MMIO.
-Wait cycles exclude completion and can overlap execution or LSU stalls.
+- Requests count once per instruction, including later-flushed requests. `FENCE.I` and `WFI` flush operations are excluded.
+- Bus transfers count on `fire` (`valid && ready`).
+- Memory events observe the LSU TL-UL request channel and classify requests by address.
+  Requests outside the ITCM, DTCM, CSR and DMA regions are external, including MMIO.
+- Wait cycles exclude completion and can overlap execution or LSU stalls.
+- LSU requests are pipelined, so event 9 can add more than 1 per cycle and exceed elapsed cycles.
+- LSU bus events cover every request on the LSU TL-UL port, regardless of destination
+- Backlog counts a nonempty LSU queue with no bus request pending or in flight, e.g.
+  response processing, operand waits and writeback. It does not measure total LSU busy time.
 
 ## Usage
 
@@ -45,9 +52,11 @@ Wait cycles exclude completion and can overlap execution or LSU stalls.
 
 ## Validation
 
-```bash
+```sh
 bazel test \
   //hdl/chisel/src/coralnpu:coralnpu_hart_pmu_tests \
   //hdl/chisel/src/coralnpu:coralnpu_csr_tests \
-  //hdl/chisel/src/coralnpu:coralnpu_decode_tests
+  //hdl/chisel/src/coralnpu:coralnpu_decode_tests \
+  //tests/cocotb:lsu_cycle_bench_test_verilator \
+  //tests/cocotb:lsu_cycle_bench_counters_test_verilator --build_tests_only
 ```

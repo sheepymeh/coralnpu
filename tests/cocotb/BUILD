@@ -755,6 +755,11 @@ coralnpu_v2_binary(
     itcm_size_kbytes = 1024,
 )
 
+coralnpu_v2_binary(
+    name = "lsu_cycle_bench",
+    srcs = ["lsu_cycle_bench.cc"],
+)
+
 # This test is used for baseline vector power analysis.
 coralnpu_v2_binary(
     name = "nop_test",
@@ -943,6 +948,31 @@ coralflow_test(
     deps = [
         "//sw/utils:metrics",
         requirement("ml_dtypes"),
+        "@bazel_tools//tools/python/runfiles",
+    ],
+)
+
+coralflow_test(
+    name = "lsu_cycle_bench_test",
+    size = "medium",
+    srcs = ["lsu_cycle_bench_test.py"],
+    elf = ":lsu_cycle_bench.elf",
+    targets = ["verilator"],
+    testcases = ["lsu_cycle_bench_test"],
+    deps = [
+        "@bazel_tools//tools/python/runfiles",
+    ],
+)
+
+coralflow_test(
+    name = "lsu_cycle_bench_counters_test",
+    size = "medium",
+    srcs = ["lsu_cycle_bench_test.py"],
+    elf = ":lsu_cycle_bench.elf",
+    targets = ["verilator"],
+    testcases = ["lsu_cycle_bench_counters_test"],
+    verilator_model = "//tests/cocotb/lsu_cycle_bench_model:model",
+    deps = [
         "@bazel_tools//tools/python/runfiles",
     ],
 )
