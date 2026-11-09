@@ -42,6 +42,8 @@ EVENTS = (
     "external_occupancy",
     "external_busy",
     "no_dispatch_external",
+    "bus_transfers",
+    "bus_wait",
 )
 MAX_EVENTS = 29
 EXTERNAL = 0x20000000
@@ -148,7 +150,9 @@ def _check(case, row, read_delay, write_delay):
     memory = case.read_bytes + case.write_bytes > 0
     transfers = TRANSFERS if memory else 0
 
-    expect("lsu_requests", transfers)
+    # One bus transfer per admitted request
+    expect("lsu_requests", row["bus_transfers"])
+    expect("bus_transfers", transfers)
 
     regions = {"dtcm": not case.external, "external": case.external}
     for region, used in regions.items():
@@ -156,6 +160,12 @@ def _check(case, row, read_delay, write_delay):
         expect(f"{region}_write_bytes", case.write_bytes if used else 0)
     expect("external_transfers", transfers if case.external else 0)
 
+    # Core-local requests take one cycle, plus cycles lost to DTCM arbitration
+    local_transfers = row["bus_transfers"] - row["external_transfers"]
+    expect(
+        "bus_wait",
+        row["external_occupancy"] + local_transfers + row["dtcm_conflicts"],
+    )
     holds((row["dtcm_conflicts"] > 0) == case.host_writes)
 
     # Memory delay adds to every external request

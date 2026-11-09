@@ -56,6 +56,8 @@ or `EmitCore --enableMemoryCounters=true` to enable.
 | 11 | External occupancy | Per cycle, # external LSU requests accepted but not yet answered, plus 1 while one is stalled (`valid && !ready`). Divided by event 10, mean external latency |
 | 12 | External busy cycles | One per cycle event 11 is nonzero |
 | 13 | No dispatch, external outstanding | Event 3 while event 11 is nonzero, i.e. exposed external latency |
+| 14 | LSU bus transfers | # LSU transactions accepted by the bus, not necessarily complete |
+| 15 | LSU bus wait cycles | Per cycle, # LSU transactions accepted but not yet answered, plus 1 while a request is stalled (`valid && !ready`). Sums to total bus latency across transactions |
 
 ### LSU queue full cycles
 
@@ -69,7 +71,7 @@ after older memory instructions.
 Events 13, 4 and 3 nest, so each cycle falls in one of: dispatch (cycles minus event 3),
 non-memory stalls (3 minus 4), LSU stalls on local memory or LSU processing (4 minus 13)
 and exposed external latency (13). Event 12 minus event 13 is external latency hidden behind
-dispatch.
+dispatch, and event 15 minus event 11 is LSU occupancy for core-local regions.
 
 ### Counting boundaries
 
@@ -79,6 +81,7 @@ dispatch.
   Requests outside the ITCM, DTCM, CSR and DMA regions are external, including MMIO.
 - Occupancy counts from first `valid` to response, so it includes request-channel stalls and
   can add more than 1 per cycle, exceeding elapsed cycles, when requests are pipelined.
+- LSU bus events cover every request on the LSU TL-UL port, regardless of destination.
 - DMA transfers and instruction fetch do not use the LSU port.
 - Events count on the gated core clock, so like `mcycle` they stop while `WFI` gates it.
 
