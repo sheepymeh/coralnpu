@@ -34,6 +34,8 @@ EVENTS: Final = (
     "external_occupancy",
     "external_busy",
     "no_dispatch_external",
+    "bus_transfers",
+    "bus_wait",
 )
 HPM_COUNTERS: Final = 29
 EXTMEM_BASE: Final = 0x20000000
@@ -58,9 +60,11 @@ Fixture: TypeAlias = VerilatorTestFixture
 # Events a case does not name, every window stalls dispatch at its fences
 DEFAULT_EXPECTED: Final[Mapping[str, Expected]] = {"no_dispatch": POSITIVE}
 
-# Core-local requests
+# Core-local requests, one bus cycle each
 LOCAL_TRAFFIC: Final[Mapping[str, Expected]] = {
     "lsu_requests": KERNEL_TRANSFERS,
+    "bus_transfers": KERNEL_TRANSFERS,
+    "bus_wait": KERNEL_TRANSFERS,
     "lsu_busy_no_dispatch": POSITIVE,
 }
 
@@ -80,8 +84,10 @@ def _external_traffic(latency: int) -> dict[str, Expected]:
     occupancy = KERNEL_TRANSFERS * latency
     return {
         "lsu_requests": KERNEL_TRANSFERS,
+        "bus_transfers": KERNEL_TRANSFERS,
         "external_transfers": KERNEL_TRANSFERS,
         "external_occupancy": occupancy,
+        "bus_wait": occupancy,
         "external_busy": POSITIVE,
         "lsu_busy_no_dispatch": POSITIVE,
         "no_dispatch_external": POSITIVE,
@@ -142,6 +148,13 @@ async def _run(
 
 def _check_invariants(row: Row) -> None:
     """Relations every kernel satisfies"""
+    # One bus transfer per admitted request
+    assert row["lsu_requests"] == row["bus_transfers"], row
+    # Core-local requests take one cycle, plus cycles lost to DTCM arbitration
+    local_transfers = row["bus_transfers"] - row["external_transfers"]
+    assert row["bus_wait"] == (
+        row["external_occupancy"] + local_transfers + row["dtcm_conflicts"]
+    ), row
     assert row["external_busy"] <= row["external_occupancy"], row
     # Stall attribution nests
     assert (
@@ -224,6 +237,8 @@ async def host_conflicts(fixture: Fixture) -> Row:
     _check(
         row,
         lsu_requests=KERNEL_TRANSFERS,
+        bus_transfers=KERNEL_TRANSFERS,
+        bus_wait=POSITIVE,
         lsu_busy_no_dispatch=POSITIVE,
         dtcm_read_bytes=128,
         dtcm_conflicts=POSITIVE,
