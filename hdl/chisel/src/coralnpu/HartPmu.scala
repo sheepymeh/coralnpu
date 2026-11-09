@@ -19,6 +19,8 @@ object HpmEvent {
   val EXTERNAL_OCCUPANCY          = 11
   val EXTERNAL_BUSY_CYCLES        = 12
   val NO_DISPATCH_EXTERNAL_CYCLES = 13
+  val LSU_BUS_TRANSFERS           = 14
+  val LSU_BUS_WAIT_CYCLES         = 15
 
   def increments(events: HpmEvents): Seq[(Int, UInt)] = Seq(
     LSU_REQUESTS                -> events.lsuRequests,
@@ -33,7 +35,9 @@ object HpmEvent {
     EXTERNAL_TRANSFERS          -> events.externalTransfers.asUInt,
     EXTERNAL_OCCUPANCY          -> events.externalOccupancy,
     EXTERNAL_BUSY_CYCLES        -> events.externalBusy.asUInt,
-    NO_DISPATCH_EXTERNAL_CYCLES -> (events.noDispatchCycles && events.externalBusy).asUInt
+    NO_DISPATCH_EXTERNAL_CYCLES -> (events.noDispatchCycles && events.externalBusy).asUInt,
+    LSU_BUS_TRANSFERS           -> events.lsuBusTransfers.asUInt,
+    LSU_BUS_WAIT_CYCLES         -> events.lsuBusWaitCycles
   )
 }
 
@@ -50,6 +54,8 @@ class HpmEvents(p: Parameters) extends Bundle {
   val externalWriteBytes      = UInt(unsignedBitLength(p.lsuDataBytes).W)
   val externalTransfers       = Bool()
   val externalOccupancy       = UInt(unsignedBitLength(p.lsuSlotTxidEntries + 1).W)
+  val lsuBusTransfers         = Bool()
+  val lsuBusWaitCycles        = UInt(unsignedBitLength(p.lsuSlotTxidEntries + 1).W)
 
   // Derived from occupancy so all external events share one definition of outstanding
   def externalBusy: Bool = externalOccupancy =/= 0.U
