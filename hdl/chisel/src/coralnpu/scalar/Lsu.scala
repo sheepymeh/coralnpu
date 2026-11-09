@@ -21,7 +21,9 @@ import common._
 import coralnpu.rvv._
 
 class LsuPerfEvents(p: Parameters) extends Bundle {
-  val requests = UInt(unsignedBitLength(p.instructionLanes).W)
+  val requests      = UInt(unsignedBitLength(p.instructionLanes).W)
+  val busTransfers  = Bool()
+  val busWaitCycles = UInt(unsignedBitLength(p.lsuSlotTxidEntries + 1).W)
 }
 
 class Lsu(p: Parameters) extends Module {
@@ -2240,6 +2242,14 @@ class LsuV3(p: Parameters) extends Lsu(p) {
     val events = io.perfEvents.get
     // Queue admissions, including requests later flushed
     events.requests := rs.io.enqValid
+
+    // Requests are pipelined, so the request channel alone hides response latency.
+    // Track transactions accepted but not yet answered.
+    val inFlight = RegInit(0.U(unsignedBitLength(p.lsuSlotTxidEntries).W))
+    inFlight := inFlight + slot.io.busReq.fire.asUInt - slot.io.busResp.valid.asUInt
+
+    events.busTransfers  := slot.io.busReq.fire
+    events.busWaitCycles := inFlight +& (slot.io.busReq.valid && !slot.io.busReq.ready)
   }
 
   io.rd := slot.io.intWriteback
