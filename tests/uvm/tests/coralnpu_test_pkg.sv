@@ -417,7 +417,7 @@ package coralnpu_test_pkg;
       end
 
       if (test_passed) begin
-        `uvm_info(get_type_name(), $sformatf("Cycle count: %0d", $time / clk_period), UVM_LOW)
+        `uvm_info(get_type_name(), $sformatf("Cycle count: %0d", $time/clk_period), UVM_LOW)
         `uvm_info(get_type_name(), "** UVM TEST PASSED **", UVM_NONE)
       end else `uvm_error(get_type_name(), "** UVM TEST FAILED **")
     endfunction
@@ -653,7 +653,7 @@ package coralnpu_test_pkg;
             end
 
             `uvm_info(get_type_name(), $sformatf("Cycle count: %0d",
-                                                 ($time - test_start_time) / clk_period), UVM_LOW)
+                                                 ($time - test_start_time) /clk_period), UVM_LOW)
             evaluate_batch_test_result(current_target, start_errors);
 
             `uvm_info(get_type_name(), $sformatf("--- FINISHED TEST: %s ---\n", current_target),
