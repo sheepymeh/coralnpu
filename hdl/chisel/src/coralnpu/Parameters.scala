@@ -85,6 +85,9 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen
   var numProgrammableHpmCounters = 0
   var enableMemoryCounters       = false
 
+  // Upper bound of runtime-selected extra TCM cycles, 0 removes the control
+  var tcmMaxExtraLatency = 0
+
   // Enable extra logic for verification purposes.
   var enableVerification = false
 
@@ -221,6 +224,7 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen
     val newP = new Parameters(m, hartId, xlen)
     newP.numProgrammableHpmCounters = this.numProgrammableHpmCounters
     newP.enableMemoryCounters = this.enableMemoryCounters
+    newP.tcmMaxExtraLatency = this.tcmMaxExtraLatency
     newP.enableVerification = this.enableVerification
     newP.rawExposeDebugPorts = this.rawExposeDebugPorts
     newP.enableRvv = this.enableRvv

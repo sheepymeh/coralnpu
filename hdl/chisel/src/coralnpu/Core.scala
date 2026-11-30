@@ -92,6 +92,8 @@ object EmitCore extends App {
       p.numProgrammableHpmCounters = arg.split("=")(1).toInt
     } else if (arg.startsWith("--enableMemoryCounters=")) {
       p.enableMemoryCounters = arg.split("=")(1).toBoolean
+    } else if (arg.startsWith("--tcmMaxExtraLatency=")) {
+      p.tcmMaxExtraLatency = arg.split("=")(1).toInt
     } else if (arg.startsWith("--moduleName")) {
       moduleName = arg.split("=")(1)
     } else if (arg.startsWith("--fetchDataBits")) {

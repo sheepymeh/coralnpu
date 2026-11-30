@@ -273,9 +273,11 @@ class CoreAxi(p: Parameters, coreModuleName: String) extends RawModule {
         numHosts = if (p.enableDma) 5 else 4, // AXI RD, AXI WR, Core LSU, DM, DMA
         bankSizeBytes = dtcmBankSizeBytes,
         bankBaseAddresses = dtcmBankBaseAddresses,
-        routeFn = dtcmRouteFn
+        routeFn = dtcmRouteFn,
+        maxExtraLatency = p.tcmMaxExtraLatency
       )
     )
+    bankedDtcm.io.extraLatency.foreach(_ := csr.io.tcmExtraLatency.get.dtcm)
 
     val dmaCore =
       Option.when(p.enableDma)(Module(new DmaCore(deviceP = p.toTLUL(), hostP = p.toTLUL())))
@@ -297,9 +299,11 @@ class CoreAxi(p: Parameters, coreModuleName: String) extends RawModule {
         numHosts = 5, // AXI RD, AXI WR, Core Fetch, Core LSU, DM
         bankSizeBytes = itcmBankSizeBytes,
         bankBaseAddresses = itcmBankBaseAddresses,
-        routeFn = itcmRouteFn
+        routeFn = itcmRouteFn,
+        maxExtraLatency = p.tcmMaxExtraLatency
       )
     )
+    bankedItcm.io.extraLatency.foreach(_ := csr.io.tcmExtraLatency.get.itcm)
 
     // -------------------------------------------------------------------------
     // TL-UL Routers for AXI Slave

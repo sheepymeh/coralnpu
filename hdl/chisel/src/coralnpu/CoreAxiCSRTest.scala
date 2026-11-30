@@ -612,6 +612,55 @@ class CoreTlulAxiCSRSpec extends AnyFreeSpec with ChiselSim {
       assert(((axiReadBeat256(0x30800)._2 >> (20 * 8)) & 0xffffffffL) == 1)
     }
   }
+
+  "CoreTlulAxiCSR clamps TCM extra latency on write" in {
+    val pTcm = new Parameters
+    pTcm.lsuDataBits = 128
+    pTcm.m = MemoryRegions.default
+    pTcm.tcmMaxExtraLatency = 5
+
+    simulate(new CoreTlulAxiCSR(pTcm)) { dut =>
+      dut.reset.poke(true.B)
+      dut.clock.step()
+      dut.reset.poke(false.B)
+      dut.io.internal.poke(false.B)
+      dut.io.halted.poke(false.B)
+      dut.io.fault.poke(false.B)
+      dut.io.axi.read.data.ready.poke(true.B)
+      dut.io.axi.write.resp.ready.poke(true.B)
+      dut.io.debug.req.ready.poke(false.B)
+      dut.io.debug.rsp.valid.poke(false.B)
+
+      // 0x3000c is lanes 12..15 of a 16-byte beat
+      dut.io.axi.write.addr.valid.poke(true.B)
+      dut.io.axi.write.addr.bits.addr.poke(0x3000c.U)
+      dut.io.axi.write.addr.bits.len.poke(0.U)
+      dut.io.axi.write.addr.bits.size.poke(2.U)
+      dut.io.axi.write.data.bits.data.poke((BigInt(0xff) << 96).U)
+      dut.io.axi.write.data.bits.strb.poke(0xf000.U)
+      dut.io.axi.write.data.bits.last.poke(true.B)
+      dut.io.axi.write.data.valid.poke(true.B)
+      dut.clock.step()
+      dut.io.axi.write.addr.valid.poke(false.B)
+      dut.io.axi.write.data.valid.poke(false.B)
+      while (dut.io.axi.write.resp.valid.peek().litValue != 1) {
+        dut.clock.step()
+      }
+      dut.io.axi.write.resp.bits.resp.expect(0)
+      dut.clock.step()
+
+      dut.io.axi.read.addr.valid.poke(true.B)
+      dut.io.axi.read.addr.bits.addr.poke(0x3000c.U)
+      dut.io.axi.read.addr.bits.len.poke(0.U)
+      dut.io.axi.read.addr.bits.size.poke(2.U)
+      dut.clock.step()
+      dut.io.axi.read.addr.valid.poke(false.B)
+      while (dut.io.axi.read.data.valid.peek().litValue != 1) {
+        dut.clock.step()
+      }
+      assert(((dut.io.axi.read.data.bits.data.peek().litValue >> 96) & 0xffffffffL) == 0x55)
+    }
+  }
 }
 
 class CoreAxiInstructionFetchSpec extends AnyFreeSpec with ChiselSim {
