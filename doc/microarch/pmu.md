@@ -122,5 +122,6 @@ bazel test \
   //hdl/chisel/src/coralnpu:coralnpu_dispatch_tests \
   //tests/cocotb/csr_test:csr_test_verilator \
   //tests/cocotb/hpm_events:counters_test_verilator \
-  //tests/cocotb/hpm_events:delay_test_verilator --build_tests_only
+  //tests/cocotb/hpm_events:delay_test_verilator \
+  //tests/cocotb/hpm_events:tcm_latency_test_verilator --build_tests_only
 ```

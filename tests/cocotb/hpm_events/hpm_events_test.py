@@ -41,6 +41,10 @@ EVENTS: Final = (
 )
 HPM_COUNTERS: Final = 29
 EXTMEM_BASE: Final = 0x20000000
+TCM_EXTRA_LATENCY_CSR: Final = 0xC
+# (ITCM, DTCM) extra cycles
+TCM_LATENCIES: Final = ((1, 0), (2, 0), (4, 0), (15, 0), (0, 1), (0, 15),
+                        (4, 4), (15, 15))
 # LSU transfers per memory kernel, DMA kernels add register accesses
 KERNEL_TRANSFERS: Final = 32
 DMA_COPY_BYTES: Final = 4096
@@ -114,6 +118,7 @@ async def _run(
     kernel: str,
     extmem_buffer: bool = False,
     host_writes: bool = False,
+    tcm_latency: int = 0,
 ) -> Row:
     """Run kernel from group's ELF, return counters by event name"""
     path = f"coralnpu_hw/tests/cocotb/hpm_events/{group}.elf"
@@ -140,6 +145,8 @@ async def _run(
             EXTMEM_BASE, (np.arange(DMA_COPY_BYTES) % 256).astype(np.uint8)
         )
 
+    # Loading resets this register
+    await fixture.core_mini_axi.write_csr(TCM_EXTRA_LATENCY_CSR, tcm_latency)
     if host_writes:
         # coralflow has no API for traffic during a run, drive the AXI slave directly
         axi = fixture.core_mini_axi
@@ -415,6 +422,33 @@ async def counters_test(fixture: Fixture) -> None:
 @coralflow_test(read_delay_cycles=24, write_delay_cycles=16)
 async def delay_test(fixture: Fixture) -> None:
     await _run_cases(fixture, EXTERNAL_CASES, "delay.json")
+
+
+# Kernels run unchanged with slower TCMs, each LSU request waits for the extra DTCM latency
+@coralflow_test()
+async def tcm_latency_test(fixture: Fixture) -> None:
+    kernels = (
+        ("scalar", "no_memory", 0),
+        ("scalar", "pointer_chase", KERNEL_TRANSFERS),
+        ("scalar", "independent_stores", KERNEL_TRANSFERS),
+        ("vector", "vector_loads", KERNEL_TRANSFERS),
+        ("vector", "vector_compute", 0),
+    )
+    baseline = {
+        kernel: await _run(fixture, group, kernel)
+        for group, kernel, _ in kernels
+    }
+    for itcm, dtcm in TCM_LATENCIES:
+        for group, kernel, transfers in kernels:
+            row = await _run(
+                fixture, group, kernel, tcm_latency=dtcm << 4 | itcm
+            )
+            context = (itcm, dtcm, kernel, row)
+            assert row["instructions"] == baseline[kernel]["instructions"
+                                                           ], context
+            assert row["bus_wait"] == transfers * (1 + dtcm), context
+            if itcm and kernel == "no_memory":
+                assert row["cycles"] > baseline[kernel]["cycles"], context
 
 
 if __name__ == "__main__":

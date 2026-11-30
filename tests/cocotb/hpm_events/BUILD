@@ -18,6 +18,7 @@ chisel_cc_library(
         "--numProgrammableHpmCounters=29",
         "--enableHpmEvents=true",
         "--enableDma=True",
+        "--tcmMaxExtraLatency=15",
     ] + RVV_CORE_MINI_AXI_COMMON_GEN_FLAGS,
     module_name = "RvvCoreMiniAxi",
     vopts = RVV_CORE_MINI_AXI_VOPTS,
@@ -68,5 +69,6 @@ KERNEL_GROUPS = {
     for test in [
         "counters_test",
         "delay_test",
+        "tcm_latency_test",
     ]
 ]

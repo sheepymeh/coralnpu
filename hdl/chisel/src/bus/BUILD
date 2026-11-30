@@ -68,6 +68,15 @@ chisel_library(
 )
 
 chisel_test(
+    name = "raw_tlul_to_sram_test",
+    srcs = ["RawTlulToSramTest.scala"],
+    deps = [
+        ":bus",
+        "//hdl/chisel/src/coralnpu:coralnpu_params",
+    ],
+)
+
+chisel_test(
     name = "tlul_to_sram_test",
     srcs = [
         "TLULTestUtils.scala",
