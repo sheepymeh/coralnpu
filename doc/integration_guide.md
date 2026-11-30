@@ -253,3 +253,14 @@ They are not the same as the RISC-V CSRs accessed via the Zicsr ISA extension.
 | 0     | `HALTED`   | When 1, the core has halted (e.g. after an `mpause` instruction).        | R      | 0           |
 | 1     | `FAULT`    | When 1, the core has encountered a fault.                                | R      | 0           |
 | 31:2  | `RESERVED` | Reserved, reads return 0.                                                | R      | 0           |
+
+### Register: `TCM_EXTRA_LATENCY`
+
+* **Offset**: `0xC`
+* **Description**: Only on cores generated with `--tcmMaxExtraLatency=N` (N up to 15), to emulate slower memories. Adds cycles to every TCM access, clipped at N on write, so reads return the latency in force. A new value applies once the TCM banks are idle, so set it while the core is in reset.
+
+| Bits  | Name       | Description                                                              | Access | Reset Value |
+| :---- | :--------- | :----------------------------------------------------------------------- | :----- | :---------- |
+| 3:0   | `ITCM`     | Extra cycles per ITCM access. ITCM banks then serve one access at a time. | R/W    | 0           |
+| 7:4   | `DTCM`     | Extra cycles per DTCM access, accesses stay pipelined.                   | R/W    | 0           |
+| 31:8  | `RESERVED` | Reserved, writes ignored, reads return 0.                                | R      | 0           |

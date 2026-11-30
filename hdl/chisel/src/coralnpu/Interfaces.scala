@@ -116,6 +116,12 @@ object LsuFaultInfo {
   }
 }
 
+// Extra cycles per TCM access, set by host through the core CSR block
+class TcmExtraLatency(p: Parameters) extends Bundle {
+  val itcm = UInt(log2Ceil(p.tcmMaxExtraLatency + 1).W)
+  val dtcm = UInt(log2Ceil(p.tcmMaxExtraLatency + 1).W)
+}
+
 class DBus2Resp(p: Parameters) extends Bundle {
   val txid  = UInt(p.lsuSlotTxidWidth.W)
   val rdata = UInt(p.lsuDataBits.W)

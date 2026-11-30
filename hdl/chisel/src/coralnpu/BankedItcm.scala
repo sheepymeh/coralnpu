@@ -26,18 +26,30 @@ class BankedItcm(
   numHosts: Int = 5,
   bankSizeBytes: Int,
   bankBaseAddresses: Seq[Int],
-  routeFn: TileLink_A_Channel => Seq[Bool]
+  routeFn: TileLink_A_Channel => Seq[Bool],
+  maxExtraLatency: Int = 0
 ) extends Module {
 
   val io = IO(new Bundle {
-    val tl_h = Vec(numHosts, Flipped(new TLULHost2Device[NoUser, NoUser](p)))
+    val tl_h         = Vec(numHosts, Flipped(new TLULHost2Device[NoUser, NoUser](p)))
+    val extraLatency =
+      Option.when(maxExtraLatency > 0)(Input(UInt(log2Ceil(maxExtraLatency + 1).W)))
   })
 
   // Instantiate banks with the augmented parameters
   val extraIdBits = log2Ceil(numHosts)
   val bankParams  = p.augmentId(extraIdBits)
   val banks       = (0 until numBanks).map { i =>
-    Module(new RawTlulSram(bankParams, bankSizeBytes, bankBaseAddresses(i)))
+    // Serialized, pipelined extra latency runs wrong instructions in simulation (unresolved)
+    Module(
+      new RawTlulSram(
+        bankParams,
+        bankSizeBytes,
+        bankBaseAddresses(i),
+        maxExtraLatency,
+        pipelined = false
+      )
+    )
   }
 
   // Instantiate crossbar internally
@@ -49,6 +61,7 @@ class BankedItcm(
   // Connect crossbar to banks
   for (i <- 0 until numBanks) {
     banks(i).io.tl <> xbar.io.tl_d(i)
+    banks(i).io.extraLatency.foreach(_ := io.extraLatency.get)
   }
 }
 

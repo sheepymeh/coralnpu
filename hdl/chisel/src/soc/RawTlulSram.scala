@@ -19,18 +19,27 @@ import chisel3.util._
 import bus._
 import coralnpu.Sram_Nx128
 
-class RawTlulSram(p: TLULParameters, sramSizeBytes: Int, globalBaseAddr: Int = 0) extends Module {
+class RawTlulSram(
+  p: TLULParameters,
+  sramSizeBytes: Int,
+  globalBaseAddr: Int = 0,
+  maxExtraLatency: Int = 0,
+  pipelined: Boolean = true
+) extends Module {
   val io = IO(new Bundle {
-    val tl = Flipped(new TLULHost2Device[NoUser, NoUser](p))
+    val tl           = Flipped(new TLULHost2Device[NoUser, NoUser](p))
+    val extraLatency =
+      Option.when(maxExtraLatency > 0)(Input(UInt(log2Ceil(maxExtraLatency + 1).W)))
   })
 
   val tcmEntries    = sramSizeBytes / 16
   val sramAddrWidth = log2Ceil(tcmEntries)
 
-  val adapter = Module(new RawTlulToSram(p, sramAddrWidth))
+  val adapter = Module(new RawTlulToSram(p, sramAddrWidth, maxExtraLatency, pipelined))
   val sram    = Module(new Sram_Nx128(tcmEntries, globalBaseAddr))
 
   adapter.io.tl <> io.tl
+  adapter.io.extraLatency.foreach(_ := io.extraLatency.get)
 
   sram.io.addr   := adapter.io.sram.addr
   sram.io.enable := adapter.io.sram.enable
