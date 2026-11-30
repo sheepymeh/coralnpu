@@ -36,14 +36,16 @@ class CoreTlulCSR(p: Parameters, addrBits: Int = 12, extraIdBits: Int = 0) exten
     // Input indicating that the transaction is coming from inside CoralNPU.
     val internal = Input(Bool())
 
-    val reset        = Output(Bool())
-    val cg           = Output(Bool())
-    val pcStart      = Output(UInt(p.fetchAddrBits.W))
-    val bootAddr     = Input(UInt(p.fetchAddrBits.W))
-    val halted       = Input(Bool())
-    val fault        = Input(Bool())
-    val coralnpu_csr = Input(new CsrOutIO(p))
-    val debug        = Flipped(new DebugModuleIO(p))
+    val reset           = Output(Bool())
+    val cg              = Output(Bool())
+    val pcStart         = Output(UInt(p.fetchAddrBits.W))
+    val bootAddr        = Input(UInt(p.fetchAddrBits.W))
+    val halted          = Input(Bool())
+    val fault           = Input(Bool())
+    val coralnpu_csr    = Input(new CsrOutIO(p))
+    val debug           = Flipped(new DebugModuleIO(p))
+    val tcmExtraLatency =
+      Option.when(p.tcmMaxExtraLatency > 0)(Output(new TcmExtraLatency(p)))
   })
 
   // Bit 0 - Reset (Active High)
@@ -150,11 +152,14 @@ class CoreTlulCSR(p: Parameters, addrBits: Int = 12, extraIdBits: Int = 0) exten
   }
 
   // Map of core control registers.
-  val coreRegMap = Map(
+  // ITCM extra cycles in bits [3:0], DTCM in [7:4]
+  require(p.tcmMaxExtraLatency <= 15, "TCM latency fields are 4 bits")
+  val tcmLatencyReg = Option.when(p.tcmMaxExtraLatency > 0)(RegInit(0.U(8.W)))
+  val coreRegMap    = Map(
     0x0 -> resetReg,
     0x4 -> pcStartReg,
     0x8 -> statusReg
-  )
+  ) ++ tcmLatencyReg.map(0xc -> _)
 
   // Map of CoralNPU's internal CSRs.
   val csrRegs   = io.coralnpu_csr.value
@@ -209,6 +214,17 @@ class CoreTlulCSR(p: Parameters, addrBits: Int = 12, extraIdBits: Int = 0) exten
     Mux(regWriteHit(0x4), regLaneData(0x4), pcStartReg)
   )
   bootAddrCapture := false.B
+  // Clamped on write, so a read returns the latency in force
+  tcmLatencyReg.foreach { r =>
+    val max            = p.tcmMaxExtraLatency.U
+    def clamp(v: UInt) = Mux(v > max, max, v)
+    val data           = regLaneData(0xc)
+    r := Mux(regWriteHit(0xc), Cat(clamp(data(7, 4)), clamp(data(3, 0))), r)
+  }
+  io.tcmExtraLatency.foreach { out =>
+    out.itcm := tcmLatencyReg.get(3, 0)
+    out.dtcm := tcmLatencyReg.get(7, 4)
+  }
   val dbgAddrOff = CoreTlulCsrAddrs.DbgReqAddr.litValue.toInt
   val dbgDataOff = CoreTlulCsrAddrs.DbgReqData.litValue.toInt
   debugReqAddrReg := Mux(
@@ -238,7 +254,7 @@ class CoreTlulCSR(p: Parameters, addrBits: Int = 12, extraIdBits: Int = 0) exten
   val allWriteRegs = Map(
     0x0 -> true.B,
     0x4 -> true.B
-  ) ++ debugWriteValidMap
+  ) ++ debugWriteValidMap ++ tcmLatencyReg.map(_ => 0xc -> true.B)
 
   val groupedWriteRegs = allWriteRegs.keys.toSeq.sorted.groupBy(_ & ~(p.axi2DataBytes - 1))
 
