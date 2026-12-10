@@ -28,6 +28,19 @@
 #endif  // TFLITE_SINGLE_ROUNDING
 
 namespace coralnpu_v2::opt::litert_micro {
+
+// RoundingDivideByPOT(SaturatingRoundingDoublingHighMul(x, multiplier), right_shift)
+// Bit-exact, unlike PostprocessAcc
+// vssra rounds ties up, gemmlowp rounds away from zero, so -1 for negative values
+// No overflow: vsmul never returns INT32_MIN for a non-negative multiplier
+inline vint32m8_t ScaleExact(vint32m8_t x, int32_t multiplier, int right_shift, size_t vl) {
+  x = __riscv_vsmul_vx_i32m8(x, multiplier, __RISCV_VXRM_RNU, vl);
+  if (right_shift > 0) {
+    x = __riscv_vadd_vv_i32m8(x, __riscv_vsra_vx_i32m8(x, 31, vl), vl);
+  }
+  return __riscv_vssra_vx_i32m8(x, right_shift, __RISCV_VXRM_RNU, vl);
+}
+
 inline void PrepareShiftParams(uint8_t *left, uint8_t *right, const int32_t *shift_in, int out_d) {
   int out_ch        = 0;
   size_t out_ch_rem = out_d;
