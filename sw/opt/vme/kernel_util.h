@@ -21,11 +21,12 @@ void *AllocateOpData(TfLiteContext *context, size_t bytes);
 bool HasConstantWeights(TfLiteContext *context, TfLiteNode *node, const TfLiteTensor *filter,
                         int filter_index, const TfLiteTensor *bias, int bias_index);
 
-// multiplier and shift hold one entry per channel, or one in total if !per_channel
-TfLiteStatus PrepareWeights(TfLiteContext *context, const TfLiteTensor *filter,
-                            const TfLiteTensor *bias, int channels, int depth,
-                            int32_t input_zero_point, const int32_t *multiplier,
-                            const int32_t *shift, bool per_channel, Weights *weights);
+// weights[channels][depth] stay in place when PrepareRhs allows, so must outlive the op. bias may
+// be null. multiplier and shift hold one entry per channel, or one in total if !per_channel
+TfLiteStatus PrepareWeights(TfLiteContext *context, const int8_t *weights, const int32_t *bias,
+                            int channels, int depth, int32_t input_zero_point,
+                            const int32_t *multiplier, const int32_t *shift, bool per_channel,
+                            Weights *prepared);
 
 // One block of rows (output pixels or rows) against all channels into out[rows][channels]
 void GemmRows(const Lhs &lhs, int rows, const Weights &weights, int channels,

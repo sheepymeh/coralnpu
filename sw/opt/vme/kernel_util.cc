@@ -29,27 +29,26 @@ bool HasConstantWeights([[maybe_unused]] TfLiteContext *context, [[maybe_unused]
   return constant;
 }
 
-TfLiteStatus PrepareWeights(TfLiteContext *context, const TfLiteTensor *filter,
-                            const TfLiteTensor *bias, int channels, int depth,
-                            int32_t input_zero_point, const int32_t *multiplier,
-                            const int32_t *shift, bool per_channel, Weights *weights) {
+TfLiteStatus PrepareWeights(TfLiteContext *context, const int8_t *weights, const int32_t *bias,
+                            int channels, int depth, int32_t input_zero_point,
+                            const int32_t *multiplier, const int32_t *shift, bool per_channel,
+                            Weights *prepared) {
   const size_t copy_bytes = RhsCopyBytes(channels, depth);
   void *copy = copy_bytes > 0 ? context->AllocatePersistentBuffer(context, copy_bytes) : nullptr;
   auto *folded_bias = static_cast<int32_t *>(
       context->AllocatePersistentBuffer(context, sizeof(int32_t) * channels));
   TF_LITE_ENSURE(context, (copy_bytes == 0 || copy != nullptr) && folded_bias != nullptr);
-  weights->rhs = PrepareRhs(filter->data.int8, channels, depth, static_cast<int8_t *>(copy));
-  FoldBias(filter->data.int8, channels, depth, bias != nullptr ? bias->data.i32 : nullptr,
-           -input_zero_point, folded_bias);
-  weights->channels = {folded_bias, multiplier, shift};
+  prepared->rhs = PrepareRhs(weights, channels, depth, static_cast<int8_t *>(copy));
+  FoldBias(weights, channels, depth, bias, -input_zero_point, folded_bias);
+  prepared->channels = {folded_bias, multiplier, shift};
   if (!per_channel) {
     auto *broadcast = static_cast<int32_t *>(
         context->AllocatePersistentBuffer(context, 2 * sizeof(int32_t) * channels));
     TF_LITE_ENSURE(context, broadcast != nullptr);
     std::fill_n(broadcast, channels, *multiplier);
     std::fill_n(broadcast + channels, channels, *shift);
-    weights->channels.multiplier = broadcast;
-    weights->channels.shift      = broadcast + channels;
+    prepared->channels.multiplier = broadcast;
+    prepared->channels.shift      = broadcast + channels;
   }
   return kTfLiteOk;
 }

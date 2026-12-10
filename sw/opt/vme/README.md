@@ -1,7 +1,8 @@
 # VME kernels for LiteRT Micro
 
-Int8 `CONV_2D` and `FULLY_CONNECTED` kernels that run their multiply-accumulates on the CoralNPU
-matrix unit (VME, Zvt v0.4), bit-exact with TFLM's reference kernels.
+Int8 `CONV_2D`, `DEPTHWISE_CONV_2D` and `FULLY_CONNECTED` kernels that run their
+multiply-accumulates on the CoralNPU matrix unit (VME, Zvt v0.4), bit-exact with TFLM's reference
+kernels.
 
 ## Usage
 
@@ -13,11 +14,14 @@ Register the kernels in place of TFLM's, the model needs no changes:
 
 tflite::MicroMutableOpResolver<4> ops;
 ops.AddConv2D(coralnpu_v2::opt::vme::Register_CONV_2D());
+ops.AddDepthwiseConv2D(coralnpu_v2::opt::vme::Register_DEPTHWISE_CONV_2D());
 ops.AddFullyConnected(coralnpu_v2::opt::vme::Register_FULLY_CONNECTED());
 ```
 
 Depend on `//sw/opt/vme:conv` and `//sw/opt/vme:fully_connected`. Depthwise convolutions have no
-reduction across channels to map onto tiles, use `//sw/opt/litert-micro:depthwise_conv` for them.
+reduction across channels to map onto tiles, except with one input channel, where they equal a
+`CONV_2D` with transposed weights. Only those run on the VME, the others use the RVV kernel of
+`//sw/opt/litert-micro:depthwise_conv`.
 
 The binaries only run on cores built with the VME (`VmeCoreMini`), matrix instructions trap
 elsewhere. The kernels expect `mstatus.MS` to be enabled, which the VME's reset state does.

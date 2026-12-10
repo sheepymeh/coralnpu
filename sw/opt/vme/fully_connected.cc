@@ -41,12 +41,13 @@ TfLiteStatus Prepare(TfLiteContext *context, TfLiteNode *node) {
     const int depth        = filter->dims->data[1];
     const bool per_channel = data->reference.is_per_channel;
     const int32_t shift    = data->reference.output_shift;
-    TF_LITE_ENSURE_STATUS(PrepareWeights(
-        context, filter, bias, filter->dims->data[0], depth, data->reference.input_zero_point,
-        per_channel ? data->reference.per_channel_output_multiplier
-                    : &data->reference.output_multiplier,
-        per_channel ? data->reference.per_channel_output_shift : &shift, per_channel,
-        &data->weights));
+    TF_LITE_ENSURE_STATUS(
+        PrepareWeights(context, filter->data.int8, bias != nullptr ? bias->data.i32 : nullptr,
+                       filter->dims->data[0], depth, data->reference.input_zero_point,
+                       per_channel ? data->reference.per_channel_output_multiplier
+                                   : &data->reference.output_multiplier,
+                       per_channel ? data->reference.per_channel_output_shift : &shift, per_channel,
+                       &data->weights));
     TF_LITE_ENSURE_STATUS(context->RequestScratchBufferInArena(
         context, kBlockRows * PaddedDepth(depth), &data->scratch_index));
   }
