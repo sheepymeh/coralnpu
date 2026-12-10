@@ -1,16 +1,31 @@
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//rules:coralnpu_v2.bzl", "coralnpu_v2_binary")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(":spike_test.bzl", "spike_test")
 
 package(default_visibility = ["//visibility:public"])
 
 cc_library(
+    name = "test_log",
+    hdrs = ["test_log.h"],
+)
+
+cc_library(
     name = "test_util",
     srcs = ["test_util.cc"],
-    hdrs = [
-        "test_log.h",
-        "test_util.h",
-    ],
+    hdrs = ["test_util.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [":test_log"],
+)
+
+# Host main that runs a test ELF, see spike_test.bzl
+cc_library(
+    name = "spike_runner",
+    srcs = ["spike_runner.cc"],
+    deps = [
+        ":test_log",
+        "//sw/coralnpu_sim:spike_simulator",
+        "//tests/verilator_sim:elf",
+    ],
+    alwayslink = True,
 )
 
 cc_library(
@@ -28,7 +43,6 @@ KERNEL_TEST_DEPS = [
     "@tflite_micro//tensorflow/lite/micro:test_helpers",
 ]
 
-# Each test is a device ELF that returns its failure count, run on Spike by a host cc_test
 TESTS = {
     "gemm_test": [
         "//sw/opt/vme:gemm",
@@ -43,32 +57,10 @@ TESTS = {
 }
 
 [
-    coralnpu_v2_binary(
-        name = name + "_elf",
+    spike_test(
+        name = name,
         srcs = [name + ".cc"],
-        dtcm_size_kbytes = 1024,
-        enable_vmem = False,
-        itcm_size_kbytes = 1024,
-        stack_size_bytes = 16384,
-        deps = deps + [":test_util"],
+        deps = deps,
     )
     for name, deps in TESTS.items()
-]
-
-[
-    cc_test(
-        name = name,
-        size = "small",
-        srcs = [
-            "spike_runner.cc",
-            "test_log.h",
-        ],
-        args = ["$(rootpath :%s_elf.elf)" % name],
-        data = [":%s_elf.elf" % name],
-        deps = [
-            "//sw/coralnpu_sim:spike_simulator",
-            "//tests/verilator_sim:elf",
-        ],
-    )
-    for name in TESTS
 ]

@@ -63,7 +63,8 @@ bazel test //sw/opt/vme/test:all
 ```
 
 Each test is a device ELF run on Spike with the Zvt extensions by
-[spike_runner.cc](test/spike_runner.cc), which prints the device's log. The kernel tests compare
+[spike_runner.cc](test/spike_runner.cc), which prints the device's log. Other packages can define
+such tests with `spike_test` from [spike_test.bzl](test/spike_test.bzl). The kernel tests compare
 against TFLM's reference kernels on model-like and random shapes, the GEMM test checks
 `GemmBlock` and `Requantize` against scalar code. Building Spike needs `dtc` (device-tree-compiler)
 on the PATH.
