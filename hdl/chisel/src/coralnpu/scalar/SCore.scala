@@ -241,8 +241,9 @@ class SCore(p: Parameters) extends Module {
     val noDispatch = !dispatch.io.inst(0).ready
     hpmEvents.noDispatchCycles        := noDispatch
     hpmEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
-    hpmEvents.lsuBusTransfers         := lsuEvents.busTransfers
-    hpmEvents.lsuBusWaitCycles        := lsuEvents.busWaitCycles
+    hpmEvents.rvvQueueFullCycles.foreach(_ := dispatch.io.rvvQueueFull.get)
+    hpmEvents.lsuBusTransfers  := lsuEvents.busTransfers
+    hpmEvents.lsuBusWaitCycles := lsuEvents.busWaitCycles
 
     // Classify LSU TL-UL requests by address. Only core-local regions are
     // internal, anything else leaves through the external bus.
