@@ -17,6 +17,7 @@ chisel_cc_library(
         "--dtcmSizeKBytes=32",
         "--numProgrammableHpmCounters=29",
         "--enableHpmEvents=true",
+        "--enableDma=True",
     ] + RVV_CORE_MINI_AXI_COMMON_GEN_FLAGS,
     module_name = "RvvCoreMiniAxi",
     vopts = RVV_CORE_MINI_AXI_VOPTS,
@@ -34,6 +35,7 @@ verilator_cocotb_model(
 
 # One ELF per kernel group, all sharing the counter harness
 KERNEL_GROUPS = {
+    "dma": [],
     "scalar": [],
     "vector": [],
 }

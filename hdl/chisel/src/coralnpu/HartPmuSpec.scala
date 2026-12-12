@@ -43,6 +43,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
     p.numProgrammableHpmCounters = 4
     p.enableHpmEvents = true
     p.enableRvv = true
+    p.enableDma = true
     simulate(new HartPmu(p)) { dut =>
       initDut(dut)
 
@@ -72,6 +73,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
       events.lsuBusTransfers.poke(true.B)
       events.lsuBusWaitCycles.poke(6.U)
       events.rvvQueueFullCycles.get.poke(true.B)
+      events.dmaBusyCycles.get.poke(true.B)
       val inhibitAll = 0x7d
       val enableHpm3 = 0x75
       writeCsr(dut, CsrAddress.MCOUNTINHIBIT, inhibitAll)
@@ -103,6 +105,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
         HpmEvent.LSU_BUS_TRANSFERS           -> 1,
         HpmEvent.LSU_BUS_WAIT_CYCLES         -> 6,
         HpmEvent.RVV_QUEUE_FULL_CYCLES       -> 1,
+        HpmEvent.DMA_BUSY_CYCLES             -> 1,
         0xff                                 -> 0
       )
       for ((id, amount) <- cases) {
@@ -179,7 +182,7 @@ class HartPmuSpec extends AnyFreeSpec with ChiselSim {
       assert(dut.io.events.hpm.isEmpty)
 
       // Every memory selector legalizes to disabled event 0
-      for (event <- 1 to HpmEvent.RVV_QUEUE_FULL_CYCLES) {
+      for (event <- 1 to HpmEvent.DMA_BUSY_CYCLES) {
         writeCsr(dut, CsrAddress.MHPMEVENT3, event)
         dut.io.csr.response.readData.expect(0.U)
       }
