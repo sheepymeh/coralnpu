@@ -39,7 +39,8 @@ High halves and `mstatush` trap on RV64 (`CsrAddress.isSupported`).
 
 HPM events are disabled by default. Set `Parameters.enableHpmEvents = true`
 or `EmitCore --enableHpmEvents=true` to enable, which needs
-`numProgrammableHpmCounters > 0`. Event 16 also needs `enableRvv`.
+`numProgrammableHpmCounters > 0`. Event 16 also needs `enableRvv` and
+event 17 `enableDma`.
 
 Event 0 disables a counter.
 
@@ -74,6 +75,12 @@ Event 0 disables a counter.
 | 12 | External busy cycles | One per cycle event 11 is nonzero |
 | 13 | No dispatch, external outstanding | Event 3 while event 11 is nonzero, i.e. exposed external latency |
 
+### DMA events
+
+| ID | Event | Increment |
+| --- | --- | --- |
+| 17 | DMA busy cycles | One per cycle the in-core DMA (`enableDma`) runs or queues a transfer, not the SoC's `DmaEngine` |
+
 ### Queue full cycles
 
 Events 2 and 16 increment at most one per cycle when an instruction is next in dispatch order,
@@ -97,7 +104,7 @@ dispatch, and event 15 minus event 11 is LSU occupancy for core-local regions.
 - Occupancy counts from first `valid` to response, so it includes request-channel stalls and
   can add more than 1 per cycle, exceeding elapsed cycles, when requests are pipelined.
 - LSU bus events cover every request on the LSU TL-UL port, regardless of destination.
-- DMA transfers and instruction fetch do not use the LSU port.
+- DMA transfers and instruction fetch do not use the LSU port, only event 17 observes DMA.
 - Events count on the gated core clock, so like `mcycle` they stop while `WFI` gates it.
 
 ## Usage
