@@ -39,7 +39,7 @@ High halves and `mstatush` trap on RV64 (`CsrAddress.isSupported`).
 
 HPM events are disabled by default. Set `Parameters.enableHpmEvents = true`
 or `EmitCore --enableHpmEvents=true` to enable, which needs
-`numProgrammableHpmCounters > 0`.
+`numProgrammableHpmCounters > 0`. Event 16 also needs `enableRvv`.
 
 Event 0 disables a counter.
 
@@ -50,6 +50,7 @@ Event 0 disables a counter.
 | 2 | LSU queue full cycles | One per cycle when next eligible load/store cannot be enqueued because the LSU queue is full |
 | 3 | No-dispatch cycles | One per cycle in which no instruction dispatches |
 | 4 | LSU busy, no dispatch | Event 3 while the LSU holds queued or in-flight work. Upper bound on memory-bound cycles |
+| 16 | RVV queue full cycles | One per cycle when next eligible vector instruction cannot be enqueued because the RVV queue is full |
 
 ### LSU and DTCM events
 
@@ -73,12 +74,12 @@ Event 0 disables a counter.
 | 12 | External busy cycles | One per cycle event 11 is nonzero |
 | 13 | No dispatch, external outstanding | Event 3 while event 11 is nonzero, i.e. exposed external latency |
 
-### LSU queue full cycles
+### Queue full cycles
 
-Event 2 increments at most one per cycle when a load/store is next in dispatch order,
+Events 2 and 16 increment at most one per cycle when an instruction is next in dispatch order,
 all other eligibility checks pass (scoreboards, retirement-buffer space, control
 and vector checks), and the only reason it cannot continue is that there is no queue entry
-after older memory instructions.
+after older instructions. A vector load or store blocked by both queues counts as event 16.
 
 ### Cycle breakdown
 
