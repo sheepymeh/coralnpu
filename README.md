@@ -1,5 +1,7 @@
 # Coral NPU
 
+> Old fork history on an outdated upstream base, superseded by `main`, which rebases the PMU series onto current upstream.
+
 Coral NPU is a hardware accelerator for ML inferencing. Coral NPU is an Open
 Source IP designed by Google Research and is freely available for integration
 into ultra-low-power System-on-Chips (SoCs) targeting wearable devices such as
