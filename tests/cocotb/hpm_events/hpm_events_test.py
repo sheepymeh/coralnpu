@@ -36,6 +36,7 @@ EVENTS: Final = (
     "no_dispatch_external",
     "bus_transfers",
     "bus_wait",
+    "rvv_queue_full",
 )
 HPM_COUNTERS: Final = 29
 EXTMEM_BASE: Final = 0x20000000
@@ -232,6 +233,12 @@ async def vector_stores(fixture: Fixture) -> Row:
     return row
 
 
+async def vector_compute(fixture: Fixture) -> Row:
+    row = await _run(fixture, "vector", "vector_compute")
+    _check(row, rvv_queue_full=POSITIVE)
+    return row
+
+
 async def host_conflicts(fixture: Fixture) -> Row:
     row = await _run(fixture, "scalar", "independent_loads", host_writes=True)
     _check(
@@ -325,6 +332,7 @@ CASES: Final[tuple[Case, ...]] = (
     partial_stores,
     vector_loads,
     vector_stores,
+    vector_compute,
     host_conflicts,
     *EXTERNAL_CASES,
 )
