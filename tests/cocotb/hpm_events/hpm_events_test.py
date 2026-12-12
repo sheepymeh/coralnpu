@@ -37,11 +37,13 @@ EVENTS: Final = (
     "bus_transfers",
     "bus_wait",
     "rvv_queue_full",
+    "dma_busy",
 )
 HPM_COUNTERS: Final = 29
 EXTMEM_BASE: Final = 0x20000000
 # LSU transfers per memory kernel, DMA kernels add register accesses
 KERNEL_TRANSFERS: Final = 32
+DMA_COPY_BYTES: Final = 4096
 # Cycles an external request spends in the core and testbench with no memory delay, 2 of them in
 # the testbench handshake (CoreMiniAxiInterface). Measured as external_occupancy /
 # KERNEL_TRANSFERS minus the delay: reads at 8 and 24 cycles of delay, writes at 0 and 16
@@ -55,6 +57,7 @@ class AtLeast:
 
 
 POSITIVE: Final = AtLeast(1)
+ANY: Final = AtLeast(0)
 Expected: TypeAlias = int | AtLeast
 Row: TypeAlias = dict[str, int]
 Fixture: TypeAlias = VerilatorTestFixture
@@ -67,6 +70,15 @@ LOCAL_TRAFFIC: Final[Mapping[str, Expected]] = {
     "bus_transfers": KERNEL_TRANSFERS,
     "bus_wait": KERNEL_TRANSFERS,
     "lsu_busy_no_dispatch": POSITIVE,
+}
+
+# Kernel loads plus descriptor submit and at least one STATUS poll, all while DMA runs
+DMA_TRAFFIC: Final[Mapping[str, Expected]] = {
+    "lsu_requests": AtLeast(KERNEL_TRANSFERS + 2),
+    "bus_transfers": AtLeast(KERNEL_TRANSFERS + 2),
+    "lsu_busy_no_dispatch": POSITIVE,
+    "lsu_queue_full": ANY,
+    "dma_busy": POSITIVE,
 }
 
 
@@ -114,13 +126,18 @@ async def _run(
         "g_host_scratch",
         kernel,
     ]
-    await fixture.load_elf_and_lookup_symbols(elf, symbols, optional=False)
+    await fixture.load_elf_and_lookup_symbols(
+        elf, symbols, optional=False, optional_symbols=["g_dma_dst"]
+    )
     await fixture.write_ptr("g_kernel", kernel)
     events = np.zeros(HPM_COUNTERS, dtype=np.uint32)
     events[:len(EVENTS)] = np.arange(1, len(EVENTS) + 1)
     await fixture.write("g_events", events)
     if extmem_buffer:
         await fixture.write_word("g_buffer", EXTMEM_BASE)
+        await fixture.write(
+            EXTMEM_BASE, (np.arange(DMA_COPY_BYTES) % 256).astype(np.uint8)
+        )
 
     if host_writes:
         # coralflow has no API for traffic during a run, drive the AXI slave directly
@@ -163,6 +180,7 @@ def _check_invariants(row: Row) -> None:
         row["no_dispatch"] <= row["cycles"]
     ), row
     assert row["no_dispatch_external"] <= row["external_busy"], row
+    assert row["dma_busy"] <= row["cycles"], row
 
 
 def _check(row: Row, **expected: Expected) -> None:
@@ -186,6 +204,12 @@ async def _expect_words(
         buffer, dtype=np.dtype(np.uint32), shape=(count, )
     )
     assert np.all(words == value), words
+
+
+async def _expect_dma_copy(fixture: Fixture) -> None:
+    source = await fixture.read(EXTMEM_BASE, size=DMA_COPY_BYTES)
+    copied = await fixture.read("g_dma_dst", size=DMA_COPY_BYTES)
+    assert np.array_equal(source, copied)
 
 
 async def no_memory(fixture: Fixture) -> Row:
@@ -316,6 +340,37 @@ async def external_vector_loads(fixture: Fixture) -> Row:
     return row
 
 
+# Kernel loads DTCM while DMA copies the external buffer into DTCM, DMA writes bypass the LSU
+async def dma_copy(fixture: Fixture) -> Row:
+    row = await _run(fixture, "dma", "dma_copy", extmem_buffer=True)
+    _check(
+        row,
+        **DMA_TRAFFIC,
+        bus_wait=AtLeast(KERNEL_TRANSFERS + 2),
+        dtcm_read_bytes=128,
+    )
+    await _expect_dma_copy(fixture)
+    return row
+
+
+# DMA reads from external memory delay LSU requests further
+async def dma_external(fixture: Fixture) -> Row:
+    row = await _run(fixture, "dma", "dma_external", extmem_buffer=True)
+    occupancy = KERNEL_TRANSFERS * _read_latency(fixture)
+    _check(
+        row,
+        **DMA_TRAFFIC,
+        bus_wait=POSITIVE,
+        external_read_bytes=128,
+        external_transfers=KERNEL_TRANSFERS,
+        external_occupancy=AtLeast(occupancy + 1),
+        external_busy=POSITIVE,
+        no_dispatch_external=POSITIVE,
+    )
+    await _expect_dma_copy(fixture)
+    return row
+
+
 Case: TypeAlias = Callable[[Fixture], Awaitable[Row]]
 EXTERNAL_CASES: Final[tuple[Case, ...]] = (
     external_loads,
@@ -335,6 +390,8 @@ CASES: Final[tuple[Case, ...]] = (
     vector_compute,
     host_conflicts,
     *EXTERNAL_CASES,
+    dma_copy,
+    dma_external,
 )
 
 
