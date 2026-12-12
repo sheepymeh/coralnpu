@@ -38,7 +38,8 @@ High halves and `mstatush` trap on RV64 (`CsrAddress.isSupported`).
 ## Memory events
 
 Memory events are disabled by default. Set `Parameters.enableMemoryCounters = true`
-or `EmitCore --enableMemoryCounters=true` to enable. Event 16 also needs `enableRvv`.
+or `EmitCore --enableMemoryCounters=true` to enable. Event 16 also needs `enableRvv` and
+event 17 `enableDma`.
 
 | ID | Event | Increment |
 | --- | --- | --- |
@@ -59,6 +60,7 @@ or `EmitCore --enableMemoryCounters=true` to enable. Event 16 also needs `enable
 | 14 | LSU bus transfers | # LSU transactions accepted by the bus, not necessarily complete |
 | 15 | LSU bus wait cycles | Per cycle, # LSU transactions accepted but not yet answered, plus 1 while a request is stalled (`valid && !ready`). Sums to total bus latency across transactions |
 | 16 | RVV queue full cycles | One per cycle when next eligible vector instruction cannot be enqueued because the RVV queue is full |
+| 17 | DMA busy cycles | One per cycle the DMA engine is running a transfer |
 
 ### Queue full cycles
 
@@ -83,7 +85,7 @@ dispatch, and event 15 minus event 11 is LSU occupancy for core-local regions.
 - Occupancy counts from first `valid` to response, so it includes request-channel stalls and
   can add more than 1 per cycle, exceeding elapsed cycles, when requests are pipelined.
 - LSU bus events cover every request on the LSU TL-UL port, regardless of destination.
-- DMA transfers and instruction fetch do not use the LSU port.
+- DMA transfers and instruction fetch do not use the LSU port, only event 17 observes DMA.
 - Events count on the gated core clock, so like `mcycle` they stop while `WFI` gates it.
 
 ## Usage

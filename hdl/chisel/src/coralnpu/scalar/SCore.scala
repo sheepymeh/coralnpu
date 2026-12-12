@@ -43,6 +43,7 @@ class SCore(p: Parameters) extends Module {
     val tlul_lsu   = new TLULHost2Device[NoUser, NoUser](p.tlParams)
 
     val rvvcore = Option.when(p.enableRvv)(Flipped(new RvvCoreIO(p)))
+    val dmaBusy = Option.when(p.enableMemoryCounters && p.enableDma)(Input(Bool()))
 
     val debug = Option.when(p.shouldExposeDebugPorts)(new DebugIO(p))
   })
@@ -242,6 +243,7 @@ class SCore(p: Parameters) extends Module {
     memoryEvents.noDispatchCycles        := noDispatch
     memoryEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
     memoryEvents.rvvQueueFullCycles.foreach(_ := dispatch.io.rvvQueueFull.get)
+    memoryEvents.dmaBusyCycles.foreach(_ := io.dmaBusy.get)
     val lsuEvents = lsu.io.memoryPerf.get
     memoryEvents.lsuBusTransfers  := lsuEvents.busTransfers
     memoryEvents.lsuBusWaitCycles := lsuEvents.busWaitCycles

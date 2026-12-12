@@ -45,11 +45,13 @@ EVENTS = (
     "bus_transfers",
     "bus_wait",
     "rvv_queue_full",
+    "dma_busy",
 )
 MAX_EVENTS = 29
 EXTERNAL = 0x20000000
 TRANSFERS = 32
 READ_DELAY_CYCLES = 8
+DMA_BYTES = 4096
 # Cycles an external request spends in the core and testbench with no memory delay
 READ_BASE_CYCLES = 4
 WRITE_BASE_CYCLES = 5
@@ -64,6 +66,7 @@ class Case:
     write_bytes: int = 0
     dependent: bool = False  # each load waits for the previous one
     vector_queue: bool = False  # fills the RVV queue
+    dma: bool = False  # DMA copies from external memory during the window
     host_writes: bool = False  # host writes DTCM during the window
 
 
@@ -82,8 +85,10 @@ CASES = (
     Case("external_stores", 2, True, write_bytes=128),
     Case("external_vector_loads", 3, True, read_bytes=512),
     Case("external_partial_stores", 6, True, write_bytes=64),
+    Case("dma_copy", 8, read_bytes=128, dma=True),
+    Case("dma_external", 9, True, read_bytes=128, dma=True),
 )
-EXTERNAL_CASES = tuple(c for c in CASES if c.external)
+EXTERNAL_CASES = tuple(c for c in CASES if c.external and not c.dma)
 
 
 async def _run_case(fixture, case):
@@ -97,6 +102,7 @@ async def _run_case(fixture, case):
             "g_events",
             "g_results",
             "g_scratch",
+            "g_dma_dst",
             "g_host_scratch",
         ],
     )
@@ -105,9 +111,12 @@ async def _run_case(fixture, case):
     events[:len(EVENTS)] = np.arange(1, len(EVENTS) + 1)
     await fixture.write("g_events", events)
     buffer = "g_scratch"
-    if case.external:
+    if case.external or case.dma:
         buffer = EXTERNAL
         await fixture.write_word("g_buffer", EXTERNAL)
+        await fixture.write(
+            EXTERNAL, (np.arange(DMA_BYTES) % 256).astype(np.uint8)
+        )
 
     if case.host_writes:
         # coralflow has no API for traffic during a run, drive the AXI slave directly
@@ -139,6 +148,10 @@ async def _run_case(fixture, case):
             buffer, dtype=np.uint32, shape=(size // 4, )
         )
         assert np.all(words == value), (case.name, words)
+    if case.dma:
+        source = await fixture.read(EXTERNAL, size=DMA_BYTES)
+        copied = await fixture.read("g_dma_dst", size=DMA_BYTES)
+        assert np.array_equal(source, copied), case.name
     return row
 
 
@@ -153,9 +166,12 @@ def _check(case, row, read_delay, write_delay):
     memory = case.read_bytes + case.write_bytes > 0
     transfers = TRANSFERS if memory else 0
 
-    # One bus transfer per admitted request
+    # One bus transfer per admitted request, DMA kernels add register accesses
     expect("lsu_requests", row["bus_transfers"])
-    expect("bus_transfers", transfers)
+    if case.dma:
+        holds(row["bus_transfers"] > transfers)
+    else:
+        expect("bus_transfers", transfers)
 
     regions = {"dtcm": not case.external, "external": case.external}
     for region, used in regions.items():
@@ -171,13 +187,16 @@ def _check(case, row, read_delay, write_delay):
     )
     holds((row["dtcm_conflicts"] > 0) == case.host_writes)
 
-    # Memory delay adds to every external request
+    # Memory delay adds to every external request, DMA traffic queues them further
     if case.external:
         if case.read_bytes:
             latency = read_delay + READ_BASE_CYCLES
         else:
             latency = write_delay + WRITE_BASE_CYCLES
-        expect("external_occupancy", transfers * latency)
+        if case.dma:
+            holds(row["external_occupancy"] > transfers * latency)
+        else:
+            expect("external_occupancy", transfers * latency)
     holds((row["external_busy"] > 0) == case.external)
     holds(row["external_busy"] <= row["external_occupancy"])
 
@@ -196,10 +215,12 @@ def _check(case, row, read_delay, write_delay):
         expect("lsu_queue_full", 0)
         expect("external_busy", row["external_occupancy"])
         expect("no_dispatch_external", row["external_busy"])
-    elif memory:
+    elif memory and not case.dma:
         holds(row["lsu_queue_full"] > 0)
 
     holds((row["rvv_queue_full"] > 0) == case.vector_queue)
+    holds((row["dma_busy"] > 0) == case.dma)
+    holds(row["dma_busy"] <= row["cycles"])
 
 
 async def _run_cases(fixture, cases, read_delay, write_delay, output):

@@ -44,6 +44,7 @@ class Core(p: Parameters, moduleName: String) extends Module with RequireAsyncRe
     val tlul_fetch = new TLULHost2Device[NoUser, NoUser](p.tlParams)
     // Bus between core and data memories, external memories, or peripherals.
     val tlul_lsu = new TLULHost2Device[NoUser, NoUser](p.tlParams)
+    val dmaBusy  = Option.when(p.enableMemoryCounters && p.enableDma)(Input(Bool()))
 
     val debug = Option.when(p.shouldExposeDebugPorts)(new DebugIO(p))
   })
@@ -53,6 +54,7 @@ class Core(p: Parameters, moduleName: String) extends Module with RequireAsyncRe
   if (p.enableRvv) {
     rvvCore.get.io <> score.io.rvvcore.get
   }
+  score.io.dmaBusy.foreach(_ := io.dmaBusy.get)
 
   // ---------------------------------------------------------------------------
   // Scalar Core outputs.

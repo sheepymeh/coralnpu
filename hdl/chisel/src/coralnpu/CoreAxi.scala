@@ -279,6 +279,7 @@ class CoreAxi(p: Parameters, coreModuleName: String) extends RawModule {
 
     val dmaCore =
       Option.when(p.enableDma)(Module(new DmaCore(deviceP = p.toTLUL(), hostP = p.toTLUL())))
+    core.io.dmaBusy.foreach(_ := dmaCore.get.io.busy)
 
     // -------------------------------------------------------------------------
     // Banked ITCM Setup

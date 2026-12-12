@@ -15,6 +15,7 @@ chisel_cc_library(
         "--dtcmSizeKBytes=32",
         "--numProgrammableHpmCounters=29",
         "--enableMemoryCounters=true",
+        "--enableDma=True",
     ] + RVV_CORE_MINI_AXI_COMMON_GEN_FLAGS,
     module_name = "RvvCoreMiniAxi",
     vopts = RVV_CORE_MINI_AXI_VOPTS,

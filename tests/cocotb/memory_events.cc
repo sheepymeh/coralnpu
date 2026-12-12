@@ -9,10 +9,13 @@ enum Kernel {
   kNoMemory,
   kPartialStores,
   kVectorCompute,
+  kDmaCopy,
+  kDmaExternal,
 };
 
 // mhpmcounter3-31
 constexpr unsigned kMaxEvents = 29;
+constexpr unsigned kDmaBytes  = 4096;  // Long enough to overlap every LSU request
 
 // Host controls must survive startup clearing .bss
 volatile uint32_t g_kernel             = UINT32_MAX;
@@ -20,6 +23,7 @@ volatile uint32_t g_buffer             = UINT32_MAX;
 volatile uint32_t g_events[kMaxEvents] = {UINT32_MAX};
 volatile uint64_t g_results[2 + kMaxEvents];
 alignas(128) uint32_t g_scratch[32];
+alignas(16) uint8_t g_dma_dst[kDmaBytes];
 // Host writes here while the core runs, competing with the LSU for DTCM
 alignas(16) volatile uint32_t g_host_scratch[64];
 
@@ -210,6 +214,33 @@ static void no_memory() {
                : "t6", "memory");
 }
 
+static volatile uint32_t &dma(uint32_t offset) {
+  return *reinterpret_cast<volatile uint32_t *>(0x00032000 + offset);
+}
+
+// DMA copies buffer into DTCM while the core loads from load_base
+static void dma_copy(uint32_t *buffer, uint32_t *load_base) {
+  dma(0x00) = 1;  // CTRL enable
+  dma(0x20) = reinterpret_cast<uintptr_t>(buffer);
+  dma(0x24) = reinterpret_cast<uintptr_t>(g_dma_dst);
+  dma(0x28) = 0;  // Source stride
+  dma(0x2c) = 0;  // Destination stride
+  dma(0x30) = kDmaBytes;
+  dma(0x34) = 1;  // Rows
+  asm volatile(WINDOW_BEGIN ::: "t6", "memory");
+  dma(0x3c) = 0;  // CFG copy, submits the descriptor
+  asm volatile(
+      ".rept 32\n"
+      "lw t0, 0(%0)\n"
+      ".endr\n"
+      :
+      : "r"(load_base)
+      : "t0", "memory");
+  while ((dma(0x04) & 0x6) == 0) {  // STATUS done or error
+  }
+  asm volatile(WINDOW_END ::: "t6", "memory");
+}
+
 int main() {
   write_csr<0x320>(UINT32_MAX);
   uint32_t *buffer = g_buffer == UINT32_MAX ? g_scratch : reinterpret_cast<uint32_t *>(g_buffer);
@@ -248,6 +279,12 @@ int main() {
       break;
     case kVectorCompute:
       vector_compute();
+      break;
+    case kDmaCopy:
+      dma_copy(buffer, g_scratch);
+      break;
+    case kDmaExternal:
+      dma_copy(buffer, buffer);
       break;
     default:
       return 1;
