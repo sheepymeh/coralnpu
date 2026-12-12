@@ -38,7 +38,7 @@ High halves and `mstatush` trap on RV64 (`CsrAddress.isSupported`).
 ## Memory events
 
 Memory events are disabled by default. Set `Parameters.enableMemoryCounters = true`
-or `EmitCore --enableMemoryCounters=true` to enable.
+or `EmitCore --enableMemoryCounters=true` to enable. Event 16 also needs `enableRvv`.
 
 | ID | Event | Increment |
 | --- | --- | --- |
@@ -58,13 +58,14 @@ or `EmitCore --enableMemoryCounters=true` to enable.
 | 13 | No dispatch, external outstanding | Event 3 while event 11 is nonzero, i.e. exposed external latency |
 | 14 | LSU bus transfers | # LSU transactions accepted by the bus, not necessarily complete |
 | 15 | LSU bus wait cycles | Per cycle, # LSU transactions accepted but not yet answered, plus 1 while a request is stalled (`valid && !ready`). Sums to total bus latency across transactions |
+| 16 | RVV queue full cycles | One per cycle when next eligible vector instruction cannot be enqueued because the RVV queue is full |
 
-### LSU queue full cycles
+### Queue full cycles
 
-Event 2 increments at most one per cycle when a load/store is next in dispatch order,
+Events 2 and 16 increment at most one per cycle when an instruction is next in dispatch order,
 all other eligibility checks pass (scoreboards, retirement-buffer space, control
 and vector checks), and the only reason it cannot continue is that there is no queue entry
-after older memory instructions.
+after older instructions. A vector load or store blocked by both queues counts as event 16.
 
 ### Cycle breakdown
 

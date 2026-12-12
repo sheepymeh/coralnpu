@@ -8,6 +8,7 @@ enum Kernel {
   kVectorStores,
   kNoMemory,
   kPartialStores,
+  kVectorCompute,
 };
 
 // mhpmcounter3-31
@@ -185,6 +186,20 @@ static void vector_stores(uint32_t *buffer) {
                : "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t6", "v8", "memory");
 }
 
+// Divides drain slower than dispatch, filling the RVV queue without memory traffic
+static void vector_compute() {
+  asm volatile(
+      "vsetvli t0, zero, e32, m8, ta, ma\n"
+      "vmv.v.i v8, 7\n"
+      "vmv.v.i v16, 3\n" WINDOW_BEGIN
+      ".rept 32\n"
+      "vdivu.vv v24, v8, v16\n"
+      ".endr\n" WINDOW_END
+      :
+      :
+      : "t0", "t6", "v8", "v16", "v24", "memory");
+}
+
 static void no_memory() {
   asm volatile(WINDOW_BEGIN
                ".rept 32\n"
@@ -230,6 +245,9 @@ int main() {
       break;
     case kPartialStores:
       partial_stores(buffer);
+      break;
+    case kVectorCompute:
+      vector_compute();
       break;
     default:
       return 1;

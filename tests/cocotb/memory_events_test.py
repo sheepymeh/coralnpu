@@ -44,6 +44,7 @@ EVENTS = (
     "no_dispatch_external",
     "bus_transfers",
     "bus_wait",
+    "rvv_queue_full",
 )
 MAX_EVENTS = 29
 EXTERNAL = 0x20000000
@@ -62,6 +63,7 @@ class Case:
     read_bytes: int = 0
     write_bytes: int = 0
     dependent: bool = False  # each load waits for the previous one
+    vector_queue: bool = False  # fills the RVV queue
     host_writes: bool = False  # host writes DTCM during the window
 
 
@@ -73,6 +75,7 @@ CASES = (
     Case("vector_loads", 3, read_bytes=512),
     Case("vector_stores", 4, write_bytes=512),
     Case("partial_stores", 6, write_bytes=64),
+    Case("vector_compute", 7, vector_queue=True),
     Case("host_conflicts", 0, read_bytes=128, host_writes=True),
     Case("external_loads", 0, True, read_bytes=128),
     Case("external_pointer_chase", 1, True, read_bytes=128, dependent=True),
@@ -195,6 +198,8 @@ def _check(case, row, read_delay, write_delay):
         expect("no_dispatch_external", row["external_busy"])
     elif memory:
         holds(row["lsu_queue_full"] > 0)
+
+    holds((row["rvv_queue_full"] > 0) == case.vector_queue)
 
 
 async def _run_cases(fixture, cases, read_delay, write_delay, output):

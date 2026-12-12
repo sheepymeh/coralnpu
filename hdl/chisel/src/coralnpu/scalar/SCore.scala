@@ -241,6 +241,7 @@ class SCore(p: Parameters) extends Module {
     val noDispatch = !dispatch.io.inst(0).ready
     memoryEvents.noDispatchCycles        := noDispatch
     memoryEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
+    memoryEvents.rvvQueueFullCycles.foreach(_ := dispatch.io.rvvQueueFull.get)
     val lsuEvents = lsu.io.memoryPerf.get
     memoryEvents.lsuBusTransfers  := lsuEvents.busTransfers
     memoryEvents.lsuBusWaitCycles := lsuEvents.busWaitCycles

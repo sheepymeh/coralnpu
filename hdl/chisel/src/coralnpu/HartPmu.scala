@@ -21,6 +21,7 @@ object MemoryHpmEvent {
   val NO_DISPATCH_EXTERNAL_CYCLES = 13
   val LSU_BUS_TRANSFERS           = 14
   val LSU_BUS_WAIT_CYCLES         = 15
+  val RVV_QUEUE_FULL_CYCLES       = 16
 
   def increments(events: MemoryPerfEvents): Seq[(Int, UInt)] = Seq(
     LSU_REQUESTS                -> events.lsuRequests,
@@ -38,7 +39,7 @@ object MemoryHpmEvent {
     NO_DISPATCH_EXTERNAL_CYCLES -> (events.noDispatchCycles && events.externalBusy).asUInt,
     LSU_BUS_TRANSFERS           -> events.lsuBusTransfers.asUInt,
     LSU_BUS_WAIT_CYCLES         -> events.lsuBusWaitCycles
-  )
+  ) ++ events.rvvQueueFullCycles.map(RVV_QUEUE_FULL_CYCLES -> _.asUInt)
 }
 
 // Per-cycle increments, Bool events add 0/1 without local state
@@ -56,6 +57,7 @@ class MemoryPerfEvents(p: Parameters) extends Bundle {
   val externalOccupancy       = UInt(BitWidthForInt(p.lsuSlotTxidEntries + 1))
   val lsuBusTransfers         = Bool()
   val lsuBusWaitCycles        = UInt(BitWidthForInt(p.lsuSlotTxidEntries + 1))
+  val rvvQueueFullCycles      = Option.when(p.enableRvv)(Bool())
 
   // Derived from occupancy so all external events share one definition of outstanding
   def externalBusy: Bool = externalOccupancy =/= 0.U

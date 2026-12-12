@@ -549,28 +549,47 @@ class DispatchQueueFullSpec extends AnyFreeSpec with ChiselSim {
     }
   }
 
-  "LSU queue full excludes vector configuration and vector queue stalls" in {
+  "Vector queue full is attributed apart from LSU queue full" in {
     val vectorParameters = new Parameters()
     vectorParameters.enableMemoryCounters = true
     vectorParameters.enableRvv = true
     simulate(new DispatchV2(vectorParameters)) { dut =>
-      val lsuQueueFull = dut.io.lsuQueueFull.get
+      val lsuQueueFull                                 = dut.io.lsuQueueFull.get
+      val rvvQueueFull                                 = dut.io.rvvQueueFull.get
+      def expectFull(lsu: Boolean, rvv: Boolean): Unit = {
+        lsuQueueFull.expect(lsu.B)
+        rvvQueueFull.expect(rvv.B)
+      }
       DispatchTestUtils.initialize(dut, vectorParameters)
       instruction(dut, 0, BigInt("02050087", 16)) // vle8.v v1, (x10)
       dut.io.lsuQueueCapacity.poke(0.U)
-      lsuQueueFull.expect(true.B)
+      expectFull(lsu = true, rvv = false)
 
-      // Vector state and queue capacity are separate blockers
+      // Vector state is a separate blocker
       dut.io.rvvState.get.valid.poke(false.B)
-      lsuQueueFull.expect(false.B)
+      expectFull(lsu = false, rvv = false)
       dut.io.rvvState.get.valid.poke(true.B)
       dut.io.rvvState.get.bits.vill.poke(true.B)
-      lsuQueueFull.expect(false.B)
+      expectFull(lsu = false, rvv = false)
       dut.io.rvvState.get.bits.vill.poke(false.B)
+
+      // A vector load blocked by both queues counts only as RVV queue full
       dut.io.rvvQueueCapacity.get.poke(0.U)
-      lsuQueueFull.expect(false.B)
+      expectFull(lsu = false, rvv = true)
+      dut.io.lsuQueueCapacity.poke(1.U)
+      expectFull(lsu = false, rvv = true)
       dut.io.rvvQueueCapacity.get.poke(1.U)
-      lsuQueueFull.expect(true.B)
+      expectFull(lsu = false, rvv = false)
+      dut.io.inst(0).ready.expect(true.B)
+
+      // Vector arithmetic waits only on the RVV queue
+      instruction(dut, 0, BigInt("022180d7", 16)) // vadd.vv v1, v2, v3
+      dut.io.lsuQueueCapacity.poke(0.U)
+      dut.io.rvvQueueCapacity.get.poke(0.U)
+      expectFull(lsu = false, rvv = true)
+      dut.io.rvvQueueCapacity.get.poke(1.U)
+      expectFull(lsu = false, rvv = false)
+      dut.io.inst(0).ready.expect(true.B)
     }
   }
 }
