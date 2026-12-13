@@ -277,7 +277,7 @@ package coralnpu_cosim_checker_pkg;
     endfunction
 
     // Function: is_varying_csr_read
-    // Checks if the instruction is a CSR read of varying counters (mcycle, cycle, time)
+    // Checks if the instruction is a CSR read of varying counters (mcycle, cycle, time, HPM)
     function bit is_varying_csr_read(logic [31:0] insn);
       logic [ 6:0] opcode = insn[6:0];
       logic [ 2:0] funct3 = insn[14:12];
@@ -290,7 +290,9 @@ package coralnpu_cosim_checker_pkg;
               csr == 12'hB02 || csr == 12'hB82 ||  // minstret / minstreth
               csr == 12'hC00 || csr == 12'hC80 ||  // cycle / cycleh
               csr == 12'hC01 || csr == 12'hC81 ||  // time / timeh
-              csr == 12'hC02 || csr == 12'hC82)) begin  // instret / instreth
+              csr == 12'hC02 || csr == 12'hC82 ||  // instret / instreth
+              csr inside {[12'hB03 : 12'hB1F], [12'hB83 : 12'hB9F],  // mhpmcounterN[h]
+              [12'hC03 : 12'hC1F], [12'hC83 : 12'hC9F]})) begin  // hpmcounterN[h]
             return 1;
           end
         end
