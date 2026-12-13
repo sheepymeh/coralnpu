@@ -15,7 +15,7 @@
 """Convenience wrapper for Verilator driven cocotb."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("@coralnpu_host_cpus//:defs.bzl", "ACTION_JOBS", "NUM_CPUS")
+load("@coralnpu_host_cpus//:defs.bzl", "ACTION_JOBS", "NUM_CPUS", "SIM_THREADS")
 load("@coralnpu_hw//rules:coverage.bzl", "clean_bazel_label", "vcs_coverage_cm_arg", "verilator_coverage_flags")
 load("@coralnpu_hw//rules:verilog.bzl", "VerilogInfo", "collect_verilog_files")
 load("@coralnpu_hw//third_party/python:requirements.bzl", "requirement")
@@ -196,6 +196,8 @@ def _verilator_cocotb_model_impl(ctx):
             -Mdir {outdir} \
             --top-module {hdl_toplevel} \
             --vpi \
+            --threads {threads} \
+            -Wno-UNOPTTHREADS \
             --prefix Vtop \
             -o {hdl_toplevel} \
             -LDFLAGS "-rdynamic -Wl,-rpath {cocotb_lib_path} -L{cocotb_lib_path} -lcocotbvpi_verilator -ldl" \
@@ -212,6 +214,7 @@ def _verilator_cocotb_model_impl(ctx):
         verilator_root = verilator_root,
         outdir = outdir,
         hdl_toplevel = hdl_toplevel,
+        threads = SIM_THREADS,
         cocotb_lib_path = cocotb_lib_path,
         cflags = " ".join(ctx.attr.cflags),
         dpi_includes = " ".join({inc: None for inc in dpi_includes}.keys()),  # Unique includes
@@ -850,7 +853,7 @@ def verilator_cocotb_test(
     """
     tags = list(kwargs.pop("tags", []))
     if not any([t.startswith("cpu:") for t in tags]):
-        tags.append("cpu:{}".format(min(NUM_CPUS, 2)))
+        tags.append("cpu:{}".format(min(NUM_CPUS, max(2, SIM_THREADS))))
     kwargs.update(
         hdl_toplevel_lang = "verilog",
         sim_name = "verilator",
