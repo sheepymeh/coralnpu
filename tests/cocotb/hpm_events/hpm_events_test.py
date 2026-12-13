@@ -40,6 +40,7 @@ EVENTS: Final = (
     "dma_busy",
     "vme_queue_full",
     "vme_busy",
+    "retire_buffer_full",
 )
 HPM_COUNTERS: Final = 29
 EXTMEM_BASE: Final = 0x20000000
@@ -202,6 +203,11 @@ def _check_invariants(row: Row) -> None:
     # VME stays busy from its first uop to its last retirement
     assert row["vme_busy"] in (0, row["cycles"] - VME_WINDOW_IDLE_CYCLES), row
     assert row["vme_queue_full"] <= row["vme_busy"], row
+    # Capacity stalls are disjoint
+    assert (
+        row["lsu_queue_full"] + row["rvv_queue_full"] +
+        row["retire_buffer_full"] <= row["cycles"]
+    ), row
 
 
 def _check(row: Row, **expected: Expected) -> None:
@@ -278,9 +284,10 @@ async def vector_stores(fixture: Fixture) -> Row:
     return row
 
 
+# Vector backlog fills the retirement buffer before the RVV queue
 async def vector_compute(fixture: Fixture) -> Row:
     row = await _run(fixture, "vector", "vector_compute")
-    _check(row, rvv_queue_full=POSITIVE)
+    _check(row, rvv_queue_full=POSITIVE, retire_buffer_full=POSITIVE)
     return row
 
 
@@ -298,6 +305,7 @@ async def vme_compute(fixture: Fixture) -> Row:
         row,
         vme_busy=busy,
         vme_queue_full=POSITIVE,
+        retire_buffer_full=POSITIVE,
     )
     return row
 

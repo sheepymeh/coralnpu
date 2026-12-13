@@ -25,6 +25,7 @@ object HpmEvent {
   val DMA_BUSY_CYCLES             = 17
   val VME_QUEUE_FULL_CYCLES       = 18
   val VME_BUSY_CYCLES             = 19
+  val RETIRE_BUFFER_FULL_CYCLES   = 20
 
   def increments(events: HpmEvents): Seq[(Int, UInt)] = Seq(
     LSU_REQUESTS                -> events.lsuRequests,
@@ -45,7 +46,8 @@ object HpmEvent {
   ) ++ events.rvvQueueFullCycles.map(RVV_QUEUE_FULL_CYCLES -> _.asUInt) ++
     events.dmaBusyCycles.map(DMA_BUSY_CYCLES -> _.asUInt) ++
     events.vmeQueueFullCycles.map(VME_QUEUE_FULL_CYCLES -> _.asUInt) ++
-    events.vmeBusyCycles.map(VME_BUSY_CYCLES -> _.asUInt)
+    events.vmeBusyCycles.map(VME_BUSY_CYCLES -> _.asUInt) ++
+    Seq(RETIRE_BUFFER_FULL_CYCLES -> events.retireBufferFullCycles.asUInt)
 }
 
 // Per-cycle increments, Bool events add 0/1 without local state
@@ -67,6 +69,7 @@ class HpmEvents(p: Parameters) extends Bundle {
   val dmaBusyCycles           = Option.when(p.enableDma)(Bool())
   val vmeQueueFullCycles      = Option.when(p.enableVme)(Bool())
   val vmeBusyCycles           = Option.when(p.enableVme)(Bool())
+  val retireBufferFullCycles  = Bool()
 
   // Derived from occupancy so all external events share one definition of outstanding
   def externalBusy: Bool = externalOccupancy =/= 0.U
