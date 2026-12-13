@@ -725,6 +725,42 @@ class DispatchSpec extends AnyFreeSpec with ChiselSim {
         lsuQueueFull.expect(true.B)
       }
 
+      // Retirement buffer stall attribution
+      {
+        val retireBufferFull = dut.io.retireBufferFull.get
+        val lsuQueueFull     = dut.io.lsuQueueFull.get
+        resetDut(dut, p)
+        instruction(dut, 0, add(1))
+        dut.io.retirement_buffer_nSpace.poke(0.U)
+        retireBufferFull.expect(true.B)
+        dut.io.inst(0).ready.expect(false.B)
+
+        // A load blocked by both the retirement buffer and the LSU queue counts only here
+        instruction(dut, 0, load(1))
+        dut.io.lsuQueueCapacity.poke(0.U)
+        retireBufferFull.expect(true.B)
+        lsuQueueFull.expect(false.B)
+
+        // Empty slots and other blockers take precedence
+        dut.io.inst(0).valid.poke(false.B)
+        retireBufferFull.expect(false.B)
+        instruction(dut, 0, add(1))
+        dut.io.interlock.poke(true.B)
+        retireBufferFull.expect(false.B)
+
+        // Each lane needs its own entry, older lanes dispatch first
+        resetDut(dut, p)
+        instruction(dut, 0, add(1))
+        instruction(dut, 1, add(2))
+        dut.io.retirement_buffer_nSpace.poke(1.U)
+        dut.io.inst(0).ready.expect(true.B)
+        dut.io.inst(1).ready.expect(false.B)
+        retireBufferFull.expect(true.B)
+        dut.io.retirement_buffer_nSpace.poke(2.U)
+        dut.io.inst(1).ready.expect(true.B)
+        retireBufferFull.expect(false.B)
+      }
+
       // Vector queue full is attributed apart from LSU queue full
       {
         val lsuQueueFull                                 = dut.io.lsuQueueFull.get

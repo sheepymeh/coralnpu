@@ -236,8 +236,9 @@ class SCore(p: Parameters) extends Module {
   if (p.enableHpmEvents) {
     val hpmEvents = pmu.io.events.hpm.get
     val lsuEvents = lsu.io.perfEvents.get
-    hpmEvents.lsuRequests        := lsuEvents.requests
-    hpmEvents.lsuQueueFullCycles := dispatch.io.lsuQueueFull.get
+    hpmEvents.lsuRequests            := lsuEvents.requests
+    hpmEvents.lsuQueueFullCycles     := dispatch.io.lsuQueueFull.get
+    hpmEvents.retireBufferFullCycles := dispatch.io.retireBufferFull.get
     // Dispatch is in order, so nothing dispatches when lane 0 does not
     val noDispatch = !dispatch.io.inst(0).ready
     hpmEvents.noDispatchCycles        := noDispatch

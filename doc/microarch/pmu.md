@@ -53,6 +53,7 @@ Event 0 disables a counter.
 | 4 | LSU busy, no dispatch | Event 3 while the LSU holds queued or in-flight work. Upper bound on memory-bound cycles |
 | 16 | RVV queue full cycles | One per cycle when next eligible vector instruction cannot be enqueued because the RVV queue is full |
 | 18 | VME queue full cycles | One per cycle the oldest uop awaiting RVV backend dispatch targets the VME and the VME reservation station is full |
+| 20 | Retirement buffer full cycles | One per cycle when next eligible instruction cannot dispatch because the retirement buffer has no entry left for it |
 
 ### LSU and DTCM events
 
@@ -83,17 +84,19 @@ Event 0 disables a counter.
 | 17 | DMA busy cycles | One per cycle the DMA engine is running a transfer |
 | 19 | VME busy cycles | One per cycle the VME holds uops in its reservation station, processing elements, or load, store and retire FIFOs |
 
-### Queue full cycles
+### Capacity stall cycles
 
-Events 2 and 16 increment at most one per cycle when an instruction is next in dispatch order,
-all other eligibility checks pass (scoreboards, retirement-buffer space, control
-and vector checks), and the only reason it cannot continue is that there is no queue entry
-after older instructions. A vector load or store blocked by both queues counts as event 16.
+Events 2, 16 and 20 increment at most one per cycle when an instruction is next in dispatch
+order, all other eligibility checks pass (scoreboards, control and vector checks), and the only
+reason it cannot continue is that there is no entry left after older instructions. Event 20
+counts a missing retirement-buffer entry, events 2 and 16 a missing queue entry when the
+retirement buffer has space, so the three are disjoint. A vector load or store blocked by both
+queues counts as event 16.
 
 Event 18 is a cause further down the vector pipeline. RVV and VME instructions share the RVV
 queue, which feeds an in-order backend dispatch, so a full VME reservation station stalls all
 backend dispatch. Vector instructions also hold retirement-buffer entries until they retire, and
-with the default sizes the retirement buffer fills first, so the stall usually appears as event 3
+with the default sizes the retirement buffer fills first, so the stall usually appears as event 20
 rather than event 16. The reservation station is not empty while event 18 counts, so event 18
 never exceeds event 19.
 
