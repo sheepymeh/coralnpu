@@ -244,6 +244,8 @@ class SCore(p: Parameters) extends Module {
     hpmEvents.lsuBusyNoDispatchCycles := noDispatch && lsu.io.active
     hpmEvents.rvvQueueFullCycles.foreach(_ := dispatch.io.rvvQueueFull.get)
     hpmEvents.dmaBusyCycles.foreach(_ := io.dmaBusy.get)
+    hpmEvents.vmeQueueFullCycles.foreach(_ := io.rvvcore.get.vmeQueueFull.get)
+    hpmEvents.vmeBusyCycles.foreach(_ := io.rvvcore.get.vmeBusy.get)
     hpmEvents.lsuBusTransfers  := lsuEvents.busTransfers
     hpmEvents.lsuBusWaitCycles := lsuEvents.busWaitCycles
 

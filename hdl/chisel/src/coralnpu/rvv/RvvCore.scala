@@ -43,6 +43,7 @@ object GenerateCoreShimSource {
     val xlen               = p.xlen
     val xlenMinus1         = xlen - 1
     val enableVme          = p.enableVme
+    val enableVmeEvents    = p.enableVme && p.enableHpmEvents
     val enableVerification = p.enableVerification
 
     var moduleInterface = (if (xlen == 64) "`define XLEN_64 1\n" else "") +
@@ -169,6 +170,11 @@ object GenerateCoreShimSource {
         |    output logic rvv_idle,
         |    output logic [3:0] queue_capacity,
         |""".stripMargin
+    if (enableVmeEvents) {
+      moduleInterface += """    output logic vme_queue_full,
+          |    output logic vme_busy,
+          |""".stripMargin
+    }
     if (p.enableVme) {
       for (i <- 0 until instructionLanes) {
         moduleInterface += s"    output vmeMtypeWb_${i}_valid,\n"
@@ -385,6 +391,14 @@ object GenerateCoreShimSource {
           |`endif
           |""".stripMargin
     }
+    if (enableVmeEvents) {
+      coreInstantiation +=
+        """`ifndef ZVT_ON
+          |  assign vme_queue_full = 1'b0;
+          |  assign vme_busy = 1'b0;
+          |`endif
+          |""".stripMargin
+    }
 
     // Scalar regfile write temp output
     coreInstantiation += s"""  logic [${instructionLanes}-1:0] reg_write_valid;
@@ -499,8 +513,13 @@ object GenerateCoreShimSource {
           |      .vmeRtVld_o(vmeRtVld_o),
           |      .vmeRt_o(vmeRt_o),
           |      .vmeRtRdy_i(1'b1)
-          |`endif
           |""".stripMargin
+      val (queueFull, busy) = if (enableVmeEvents) ("vme_queue_full", "vme_busy") else ("", "")
+      coreInstantiation +=
+        s"""      ,.vme_queue_full($queueFull),
+           |      .vme_busy($busy)
+           |`endif
+           |""".stripMargin
     }
     coreInstantiation += "  );\n"
 
@@ -770,6 +789,8 @@ class RvvCoreWrapper(p: Parameters)
     val rvv_idle     = Output(Bool())
 
     val queue_capacity = Output(UInt(4.W))
+    val vme_queue_full = Option.when(p.enableVme && p.enableHpmEvents)(Output(Bool()))
+    val vme_busy       = Option.when(p.enableVme && p.enableHpmEvents)(Output(Bool()))
 
     val vmeMtypeWb = Option.when(p.enableVme)(
       Vec(p.instructionLanes, Valid(new MtypeWriteDataIO(p)))
@@ -1071,6 +1092,8 @@ class RvvCoreShim(p: Parameters) extends Module {
   }
   io.rvv_idle       := rvvCoreWrapper.io.rvv_idle
   io.queue_capacity := rvvCoreWrapper.io.queue_capacity
+  io.vmeQueueFull.foreach(_ := rvvCoreWrapper.io.vme_queue_full.get)
+  io.vmeBusy.foreach(_ := rvvCoreWrapper.io.vme_busy.get)
 
   val vstart_wdata = MuxCase(
     vstart,

@@ -8,7 +8,7 @@ volatile uint32_t g_kernel               = UINT32_MAX;
 volatile uint32_t g_buffer               = UINT32_MAX;
 volatile uint32_t g_events[kHpmCounters] = {UINT32_MAX};
 volatile uint64_t g_results[2 + kHpmCounters];
-alignas(128) uint32_t g_scratch[32];
+alignas(128) uint32_t g_scratch[128];
 // Host writes here while the core runs, competing with the LSU for DTCM
 alignas(16) volatile uint32_t g_host_scratch[64];
 

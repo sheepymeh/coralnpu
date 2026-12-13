@@ -129,7 +129,11 @@ module RvvCore #(parameter N = 4,
   // VME retirement
   output logic vmeRtVld_o,
   output VMERT_t vmeRt_o,
-  input  logic vmeRtRdy_i
+  input  logic vmeRtRdy_i,
+
+  // VME performance events
+  output logic vme_queue_full,
+  output logic vme_busy
 `endif
 );
   logic [N-1:0] frontend_cmd_valid;
@@ -362,7 +366,9 @@ module RvvCore #(parameter N = 4,
       .vme_lsuflush_rdy(),
       .vmeRtVld(vmeRtVld_o),
       .vmeRt(vmeRt_o),
-      .vmeRtRdy(vmeRtRdy_i)
+      .vmeRtRdy(vmeRtRdy_i),
+      .vme_queue_full(vme_queue_full),
+      .vme_busy(vme_busy)
 `endif
   );
 

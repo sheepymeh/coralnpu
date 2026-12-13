@@ -38,6 +38,9 @@ module rvv_backend
     vmeRtVld,
     vmeRt,
     vmeRtRdy,
+
+    vme_queue_full,
+    vme_busy,
 `endif
 
     rt_xrf_valid_rvv2rvs,
@@ -111,6 +114,9 @@ module rvv_backend
     output logic                                  vmeRtVld;
     output VMERT_t                                vmeRt;
     input  logic                                  vmeRtRdy;
+  // ZVT performance events
+    output logic                                  vme_queue_full;
+    output logic                                  vme_busy;
 `endif
 // RT to XRF. 
     output  logic         [`NUM_RT_UOP-1:0]       rt_xrf_valid_rvv2rvs;
@@ -1334,10 +1340,19 @@ module rvv_backend
     assign rd_valid_rob2rt_o = {de2rt_valid, rvvrob2rt_valid};
     assign rd_rob2rt_o       = {de2rt_data, rvvrob2rt_data};
   
-  // rvv_backend IDLE 
+`ifdef ZVT_ON
+  // Dispatch is in order, so the oldest uop waiting for ZVT RS space stalls all of it
+  assign vme_queue_full = uop_valid_uop2dp[0] &
+                          ((uop_uop2dp[0].uop_exe_unit == VME) ||
+                           (uop_uop2dp[0].uop_exe_unit == VMELSU)) &
+                          !rs_ready_zvt2dp[0];
+  assign vme_busy = !fifo_almost_empty_rs2zvt[0] | zvtBusy;
+`endif
+
+  // rvv_backend IDLE
   assign rvv_idle = fifo_empty_cq2de&fifo_empty_lcq2de&uq_empty&rob_empty
                   `ifdef ZVT_ON
-                    &fifo_almost_empty_rs2zvt[0]&(!zvtBusy) 
+                    &!vme_busy
                   `endif
                     ;
 

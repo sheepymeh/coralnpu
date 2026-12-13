@@ -38,6 +38,8 @@ EVENTS: Final = (
     "bus_wait",
     "rvv_queue_full",
     "dma_busy",
+    "vme_queue_full",
+    "vme_busy",
 )
 HPM_COUNTERS: Final = 29
 EXTMEM_BASE: Final = 0x20000000
@@ -53,6 +55,14 @@ DMA_COPY_BYTES: Final = 4096
 # KERNEL_TRANSFERS minus the delay: reads at 8 and 24 cycles of delay, writes at 0 and 16
 EXTMEM_READ_OVERHEAD_CYCLES: Final = 4
 EXTMEM_WRITE_OVERHEAD_CYCLES: Final = 5
+# VME accepts an int8 tile multiply every PROCESS_DELAY = TE / 4 = VLEN / 32 cycles
+# (rvv_backend_define.svh, VLEN_128)
+VME_ISSUE_INTERVAL_CYCLES: Final = 4
+# Busy cycles of a single multiply, measured as vme_busy in vme_single
+VME_MULTIPLY_LATENCY_CYCLES: Final = 15
+# Window cycles before the first uop reaches VME and after it drains, measured as
+# cycles - vme_busy, the same in every VME case
+VME_WINDOW_IDLE_CYCLES: Final = 9
 
 
 @dataclass(frozen=True)
@@ -189,6 +199,9 @@ def _check_invariants(row: Row) -> None:
     ), row
     assert row["no_dispatch_external"] <= row["external_busy"], row
     assert row["dma_busy"] <= row["cycles"], row
+    # VME stays busy from its first uop to its last retirement
+    assert row["vme_busy"] in (0, row["cycles"] - VME_WINDOW_IDLE_CYCLES), row
+    assert row["vme_queue_full"] <= row["vme_busy"], row
 
 
 def _check(row: Row, **expected: Expected) -> None:
@@ -271,6 +284,36 @@ async def vector_compute(fixture: Fixture) -> Row:
     return row
 
 
+async def vme_single(fixture: Fixture) -> Row:
+    row = await _run(fixture, "vme", "vme_single")
+    _check(row, vme_busy=VME_MULTIPLY_LATENCY_CYCLES)
+    return row
+
+
+# 32 independent multiplies, one issued every interval
+async def vme_compute(fixture: Fixture) -> Row:
+    row = await _run(fixture, "vme", "vme_compute")
+    busy = VME_MULTIPLY_LATENCY_CYCLES + (32 - 1) * VME_ISSUE_INTERVAL_CYCLES
+    _check(
+        row,
+        vme_busy=busy,
+        vme_queue_full=POSITIVE,
+    )
+    return row
+
+
+async def vme_tile_loads(fixture: Fixture) -> Row:
+    row = await _run(fixture, "vme", "vme_tile_loads")
+    _check(
+        row,
+        **LOCAL_TRAFFIC,
+        dtcm_read_bytes=512,
+        lsu_queue_full=POSITIVE,
+        vme_busy=POSITIVE,
+    )
+    return row
+
+
 async def host_conflicts(fixture: Fixture) -> Row:
     row = await _run(fixture, "scalar", "independent_loads", host_writes=True)
     _check(
@@ -348,6 +391,18 @@ async def external_vector_loads(fixture: Fixture) -> Row:
     return row
 
 
+async def external_vme_tile_loads(fixture: Fixture) -> Row:
+    row = await _run(fixture, "vme", "vme_tile_loads", extmem_buffer=True)
+    _check(
+        row,
+        **_external_traffic(_read_latency(fixture)),
+        external_read_bytes=512,
+        lsu_queue_full=POSITIVE,
+        vme_busy=POSITIVE,
+    )
+    return row
+
+
 # Kernel loads DTCM while DMA copies the external buffer into DTCM, DMA writes bypass the LSU
 async def dma_copy(fixture: Fixture) -> Row:
     row = await _run(fixture, "dma", "dma_copy", extmem_buffer=True)
@@ -386,6 +441,7 @@ EXTERNAL_CASES: Final[tuple[Case, ...]] = (
     external_stores,
     external_partial_stores,
     external_vector_loads,
+    external_vme_tile_loads,
 )
 CASES: Final[tuple[Case, ...]] = (
     no_memory,
@@ -396,6 +452,9 @@ CASES: Final[tuple[Case, ...]] = (
     vector_loads,
     vector_stores,
     vector_compute,
+    vme_single,
+    vme_compute,
+    vme_tile_loads,
     host_conflicts,
     *EXTERNAL_CASES,
     dma_copy,
@@ -433,6 +492,8 @@ async def tcm_latency_test(fixture: Fixture) -> None:
         ("scalar", "independent_stores", KERNEL_TRANSFERS),
         ("vector", "vector_loads", KERNEL_TRANSFERS),
         ("vector", "vector_compute", 0),
+        ("vme", "vme_compute", 0),
+        ("vme", "vme_tile_loads", KERNEL_TRANSFERS),
     )
     baseline = {
         kernel: await _run(fixture, group, kernel)

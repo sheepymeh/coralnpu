@@ -8,8 +8,8 @@
 #define KERNEL(name) \
   extern "C" __attribute__((used, retain)) void name([[maybe_unused]] uint32_t *buffer)
 
-// DTCM buffer for kernels without host-provided memory
-extern uint32_t g_scratch[32];
+// DTCM buffer for kernels without host-provided memory, enough for 32 tile slices
+extern uint32_t g_scratch[128];
 
 // Include drain time, exclude setup and result stores from counted events
 #define WINDOW_BEGIN           \
