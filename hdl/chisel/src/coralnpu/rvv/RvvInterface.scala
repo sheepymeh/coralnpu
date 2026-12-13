@@ -115,6 +115,8 @@ class RvvCoreIO(p: Parameters) extends Bundle {
 
   val rvv_idle       = Output(Bool())
   val queue_capacity = Output(UInt(4.W))
+  val vmeQueueFull   = Option.when(p.enableVme && p.enableHpmEvents)(Output(Bool()))
+  val vmeBusy        = Option.when(p.enableVme && p.enableHpmEvents)(Output(Bool()))
   val flush          = Input(Bool())
   val clear_vstart   = Input(Bool())
   val vl_update      = Input(Valid(UInt(unsignedBitLength(p.rvvVlen).W)))

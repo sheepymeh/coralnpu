@@ -39,8 +39,8 @@ High halves and `mstatush` trap on RV64 (`CsrAddress.isSupported`).
 
 HPM events are disabled by default. Set `Parameters.enableHpmEvents = true`
 or `EmitCore --enableHpmEvents=true` to enable, which needs
-`numProgrammableHpmCounters > 0`. Event 16 also needs `enableRvv` and
-event 17 `enableDma`.
+`numProgrammableHpmCounters > 0`. Event 16 also needs `enableRvv`,
+event 17 `enableDma` and events 18-19 `enableVme`.
 
 Event 0 disables a counter.
 
@@ -52,6 +52,7 @@ Event 0 disables a counter.
 | 3 | No-dispatch cycles | One per cycle in which no instruction dispatches |
 | 4 | LSU busy, no dispatch | Event 3 while the LSU holds queued or in-flight work. Upper bound on memory-bound cycles |
 | 16 | RVV queue full cycles | One per cycle when next eligible vector instruction cannot be enqueued because the RVV queue is full |
+| 18 | VME queue full cycles | One per cycle the oldest uop awaiting RVV backend dispatch targets the VME and the VME reservation station is full |
 
 ### LSU and DTCM events
 
@@ -75,11 +76,12 @@ Event 0 disables a counter.
 | 12 | External busy cycles | One per cycle event 11 is nonzero |
 | 13 | No dispatch, external outstanding | Event 3 while event 11 is nonzero, i.e. exposed external latency |
 
-### DMA events
+### DMA and VME events
 
 | ID | Event | Increment |
 | --- | --- | --- |
 | 17 | DMA busy cycles | One per cycle the DMA engine is running a transfer |
+| 19 | VME busy cycles | One per cycle the VME holds uops in its reservation station, processing elements, or load, store and retire FIFOs |
 
 ### Queue full cycles
 
@@ -87,6 +89,13 @@ Events 2 and 16 increment at most one per cycle when an instruction is next in d
 all other eligibility checks pass (scoreboards, retirement-buffer space, control
 and vector checks), and the only reason it cannot continue is that there is no queue entry
 after older instructions. A vector load or store blocked by both queues counts as event 16.
+
+Event 18 is a cause further down the vector pipeline. RVV and VME instructions share the RVV
+queue, which feeds an in-order backend dispatch, so a full VME reservation station stalls all
+backend dispatch. Vector instructions also hold retirement-buffer entries until they retire, and
+with the default sizes the retirement buffer fills first, so the stall usually appears as event 3
+rather than event 16. The reservation station is not empty while event 18 counts, so event 18
+never exceeds event 19.
 
 ### Cycle breakdown
 
