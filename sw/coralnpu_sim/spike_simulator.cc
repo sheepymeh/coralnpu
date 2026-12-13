@@ -142,7 +142,7 @@ static reg_t SafeMpauseHandler(processor_t *p, insn_t insn, reg_t pc) {
   return pc + 4;
 }
 
-static void ConfigureCoralNpuCsrs(processor_t *proc) {
+static void ConfigureCoralNpuCsrs(processor_t *proc, int num_programmable_hpm_counters) {
   if (!proc)
     return;
   auto *state = proc->get_state();
@@ -152,10 +152,11 @@ static void ConfigureCoralNpuCsrs(processor_t *proc) {
   // Configure mtvec with a write mask rejecting non-zero MODE bits.
   state->add_csr(CSR_MTVEC,
                  state->mtvec = std::make_shared<masked_csr_t>(proc, CSR_MTVEC, ~(reg_t)3, 0));
-  // CoralNPU implements only CY (bit 0) and IR (bit 2) in mcountinhibit (0x320).
+  // mcountinhibit (0x320) implements CY (bit 0), IR (bit 2) and one bit per programmable counter
+  const reg_t hpm_bits = ((reg_t(1) << num_programmable_hpm_counters) - 1) << 3;
   state->add_csr(CSR_MCOUNTINHIBIT,
                  state->mcountinhibit = std::make_shared<masked_csr_t>(
-                     proc, CSR_MCOUNTINHIBIT, MCOUNTINHIBIT_CY | MCOUNTINHIBIT_IR, 0));
+                     proc, CSR_MCOUNTINHIBIT, MCOUNTINHIBIT_CY | MCOUNTINHIBIT_IR | hpm_bits, 0));
   // Expose cycle/instret[h] read-only shadows while keeping time/timeh (0xC01/0xC81) unimplemented.
   state->add_csr(CSR_CYCLE, std::make_shared<counter_proxy_csr_t>(proc, CSR_CYCLE,
                                                                   state->csrmap.at(CSR_MCYCLE)));
@@ -269,8 +270,10 @@ struct SpikeSimulator::Impl {
   processor_t *proc   = nullptr;
   uint64_t step_count = 0;
   std::unique_ptr<CoralNpuMemTracer> mem_tracer;
+  const int num_programmable_hpm_counters;
 
-  explicit Impl(const SpikeSimulatorOptions &options) {
+  explicit Impl(const SpikeSimulatorOptions &options)
+      : num_programmable_hpm_counters(options.num_programmable_hpm_counters) {
     isa_str              = options.isa;
     priv_str             = options.priv;
     cfg.isa              = isa_str.c_str();
@@ -341,7 +344,7 @@ struct SpikeSimulator::Impl {
     // Enable vector ALU execution with non-zero vstart
     proc->VU.vstart_alu = true;
 
-    ConfigureCoralNpuCsrs(proc);
+    ConfigureCoralNpuCsrs(proc, num_programmable_hpm_counters);
   }
 
   ~Impl() {
@@ -367,7 +370,7 @@ void SpikeSimulator::Reset() {
     impl_->proc->get_state()->dcsr->ebreakvs = true;
     impl_->proc->get_state()->dcsr->ebreakvu = true;
     impl_->proc->VU.vstart_alu               = true;
-    ConfigureCoralNpuCsrs(impl_->proc);
+    ConfigureCoralNpuCsrs(impl_->proc, impl_->num_programmable_hpm_counters);
   }
   if (impl_->mem_tracer) {
     impl_->mem_tracer->Clear();

@@ -28,6 +28,11 @@ COUNTER_CSRS = frozenset({
     0xC80,  # cycleh
     0xC81,  # timeh
     0xC82,  # instreth
+    # Programmable HPM counters count events the ISS cannot model
+    *range(0xB03, 0xB20),  # mhpmcounter3-31
+    *range(0xB83, 0xBA0),  # mhpmcounter3h-31h
+    *range(0xC03, 0xC20),  # hpmcounter3-31
+    *range(0xC83, 0xCA0),  # hpmcounter3h-31h
 })
 
 RD_SHIFT = 0x07

@@ -43,6 +43,8 @@ struct SpikeSimulatorOptions {
   bool misaligned         = true;
   bool enable_mem_tracing = false;
   std::vector<SpikeMemoryRegion> memory_regions;
+  // mhpmcounter3 onward, matching the core's numProgrammableHpmCounters
+  int num_programmable_hpm_counters = 0;
 };
 
 class SpikeSimulator {
