@@ -1,4 +1,4 @@
-load("//hdl/chisel/src/coralnpu:flags.bzl", "RVV_CORE_MINI_AXI_COMMON_GEN_FLAGS", "RVV_CORE_MINI_AXI_VOPTS")
+load("//hdl/chisel/src/coralnpu:flags.bzl", "VME_CORE_MINI_AXI_COMMON_GEN_FLAGS", "VME_CORE_MINI_AXI_VOPTS")
 load("//rules:chisel.bzl", "chisel_cc_library")
 load("//rules:coco_tb.bzl", "verilator_cocotb_model")
 load("//rules:coralflow_test.bzl", "coralflow_test")
@@ -12,23 +12,27 @@ chisel_cc_library(
     chisel_lib = "//hdl/chisel/src/coralnpu:coralnpu",
     emit_class = "coralnpu.EmitCore",
     gen_flags = [
-        "--moduleName=RvvCoreMini",
+        "--moduleName=VmeCoreMini",
         "--itcmSizeKBytes=8",
         "--dtcmSizeKBytes=32",
         "--numProgrammableHpmCounters=29",
         "--enableHpmEvents=true",
         "--enableDma=True",
-    ] + RVV_CORE_MINI_AXI_COMMON_GEN_FLAGS,
-    module_name = "RvvCoreMiniAxi",
-    vopts = RVV_CORE_MINI_AXI_VOPTS,
+    ] + VME_CORE_MINI_AXI_COMMON_GEN_FLAGS,
+    module_name = "VmeCoreMiniAxi",
+    vopts = VME_CORE_MINI_AXI_VOPTS,
 )
 
 verilator_cocotb_model(
     name = "model",
-    cflags = VERILATOR_BUILD_ARGS,
-    hdl_toplevel = "RvvCoreMiniAxi",
+    cflags = VERILATOR_BUILD_ARGS + [
+        "-DZVT_ON",
+        "-DZVTBF16FMM_ON",
+        "-DZVTI16I32MM_ON",
+    ],
+    hdl_toplevel = "VmeCoreMiniAxi",
     trace = False,
-    verilog_source = ":RvvCoreMiniAxi.sv",
+    verilog_source = ":VmeCoreMiniAxi.sv",
     vlt_tpl = "//coralnpu_test_utils:dispatch.vlt.tpl",
     deps = ["//hdl/verilog:sram_backdoor"],
 )
@@ -38,6 +42,7 @@ KERNEL_GROUPS = {
     "dma": [],
     "scalar": [],
     "vector": [],
+    "vme": ["//sw/opt/vme:gemm"],
 }
 
 [
@@ -59,7 +64,7 @@ KERNEL_GROUPS = {
         size = "medium",
         srcs = ["hpm_events_test.py"],
         data = [":%s.elf" % group for group in KERNEL_GROUPS],
-        hdl_toplevel = "RvvCoreMiniAxi",
+        hdl_toplevel = "VmeCoreMiniAxi",
         targets = ["verilator"],
         testcases = [test],
         verilator_model = ":model",
