@@ -372,6 +372,7 @@ class Dispatch(p: Parameters) extends Module {
     val lsu              = Vec(p.instructionLanes, Decoupled(new LsuCmd(p)))
     val lsuQueueCapacity = Input(UInt(3.W))
     val lsuQueueFull     = Option.when(p.enableHpmEvents)(Output(Bool()))
+    val retireBufferFull = Option.when(p.enableHpmEvents)(Output(Bool()))
 
     // Multiplier interface.
     val mlu = Vec(p.instructionLanes, Decoupled(new MluCmd(p)))
@@ -793,7 +794,8 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
     )
 
   // ---------------------------------------------------------------------------
-  // Keep queue capacity separate to observe stalls before request valid is suppressed
+  // Keep queue and retirement-buffer capacity separate to observe stalls before request valid is
+  // suppressed
   val canDispatchExceptCapacity = (0 until p.instructionLanes).map(i =>
     !io.halted &&                 // Don't dispatch if halted
       !io.wfi.valid &&            // Don't dispatch while waiting in WFI
@@ -817,9 +819,8 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
       vmeMisalignedInterlock(i) &&   // Don't dispatch misaligned vtle/vtse
       rvvVillRobEmptyInterlock(i) && // Stall RVV instructions until ROB drains when vill == 1
       // rvvLsuInterlock(i) &&  // Dispatch only one Rvv LsuOp
-      undefInterlock(i) &&                   // Ensure undef is only dispatched from first slot
-      (i.U < io.retirement_buffer_nSpace) && // Retirement buffer needs space for our slot
-      !io.retirement_buffer_trap_pending &&  // Stall dispatch when a trap is pending
+      undefInterlock(i) &&                  // Ensure undef is only dispatched from first slot
+      !io.retirement_buffer_trap_pending && // Stall dispatch when a trap is pending
       (!decodedInsts(i)
         .isCsr() || io.retirement_buffer_empty) && // CSRs must wait for ROB to be empty
       // Branches with a misaligned target must wait for ROB to be empty, like CSRs.
@@ -828,10 +829,13 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
       mpauseInterlock(i) &&
       wfiInterlock(i)
   )
+  val retireBufferSpace =
+    (0 until p.instructionLanes).map(i => i.U < io.retirement_buffer_nSpace)
   val canDispatch = (0 until p.instructionLanes).map(i =>
     canDispatchExceptCapacity(i) &&
-      lsuInterlock(i) && // Ensure lsu instructions can be dispatched into queue
-      rvvInterlock(i)    // Ensure rvv instructions can be dispatched into queue
+      retireBufferSpace(i) && // Retirement buffer needs space for our slot
+      lsuInterlock(i) &&      // Ensure lsu instructions can be dispatched into queue
+      rvvInterlock(i)         // Ensure rvv instructions can be dispatched into queue
   )
 
   io.undefFault := (0 until p.instructionLanes).map(i =>
@@ -1169,13 +1173,18 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
     // Ignore blockage when older lanes could not dispatch anyway
     val blocked =
       (0 until p.instructionLanes).map(i => lastReady(i) && canDispatchExceptCapacity(i))
+    io.retireBufferFull.get := (0 until p.instructionLanes)
+      .map(i => blocked(i) && !retireBufferSpace(i))
+      .reduce(_ || _)
+    // Queue stalls need retirement-buffer space, keeping capacity stalls disjoint
+    val queueBlocked = (0 until p.instructionLanes).map(i => blocked(i) && retireBufferSpace(i))
     // A vector load or store blocked by both queues counts as RVV queue full only
     io.lsuQueueFull.get := (0 until p.instructionLanes)
-      .map(i => blocked(i) && isLsu(i) && !lsuInterlock(i) && rvvInterlock(i))
+      .map(i => queueBlocked(i) && isLsu(i) && !lsuInterlock(i) && rvvInterlock(i))
       .reduce(_ || _)
     // Only RVV instructions can lack RVV queue space once older lanes dispatched
     io.rvvQueueFull.foreach(
-      _ := (0 until p.instructionLanes).map(i => blocked(i) && !rvvInterlock(i)).reduce(_ || _)
+      _ := (0 until p.instructionLanes).map(i => queueBlocked(i) && !rvvInterlock(i)).reduce(_ || _)
     )
   }
 
