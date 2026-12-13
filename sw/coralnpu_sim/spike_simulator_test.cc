@@ -170,6 +170,20 @@ TEST(SpikeSimulatorTest, McountinhibitWarlAndCounterGating) {
   EXPECT_EQ(sim.ReadRegister("mcountinhibit"), 0x5u);
 }
 
+TEST(SpikeSimulatorTest, McountinhibitCoversProgrammableCounters) {
+  for (int counters : {4, 29}) {
+    SpikeSimulatorOptions options;
+    options.num_programmable_hpm_counters = counters;
+    SpikeSimulator sim(options);
+    const uint64_t mask = (((uint64_t(1) << counters) - 1) << 3) | 0x5u;
+    sim.WriteRegister("mcountinhibit", 0xFFFFFFFFu);
+    EXPECT_EQ(sim.ReadRegister("mcountinhibit"), mask);
+    sim.Reset();
+    sim.WriteRegister("mcountinhibit", 0xFFFFFFFFu);
+    EXPECT_EQ(sim.ReadRegister("mcountinhibit"), mask);
+  }
+}
+
 TEST(SpikeSimulatorTest, ZicntrShadowAliasesAndTimeTrap) {
   SpikeSimulator sim;
 
