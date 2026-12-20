@@ -7,7 +7,10 @@ exports_files(["kernel_test.py"])
 cc_library(
     name = "test_util",
     srcs = ["test_util.cc"],
-    hdrs = ["test_util.h"],
+    hdrs = [
+        "float_util.h",
+        "test_util.h",
+    ],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
 )
 
