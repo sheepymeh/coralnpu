@@ -65,3 +65,10 @@ cc_library(
     hdrs = ["rms_norm.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
 )
+
+cc_library(
+    name = "argmax",
+    srcs = ["argmax.cc"],
+    hdrs = ["argmax.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+)
