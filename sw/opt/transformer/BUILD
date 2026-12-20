@@ -29,3 +29,17 @@ cc_library(
     hdrs = ["rope.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
 )
+
+cc_library(
+    name = "vector_math",
+    hdrs = ["vector_math.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+)
+
+cc_library(
+    name = "silu_mul",
+    srcs = ["silu_mul.cc"],
+    hdrs = ["silu_mul.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [":vector_math"],
+)
