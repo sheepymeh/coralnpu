@@ -43,3 +43,10 @@ cc_library(
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     deps = [":vector_math"],
 )
+
+cc_library(
+    name = "layer_norm",
+    srcs = ["layer_norm.cc"],
+    hdrs = ["layer_norm.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+)

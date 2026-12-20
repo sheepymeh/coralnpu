@@ -1,0 +1,60 @@
+#include "sw/opt/transformer/layer_norm.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+#include "sw/opt/test/float_util.h"
+
+namespace {
+
+using coralnpu_v2::opt::transformer::LayerNorm;
+
+// BERT's epsilon
+constexpr float kEpsilon = 1e-12f;
+
+float x[kMaxSize];
+float y[kMaxSize];
+float gamma[kMaxSize];
+float beta[kMaxSize];
+double expected[kMaxSize];
+
+int TestCase(Rng &rng, uint32_t n) {
+  Fill(rng, gamma, n, 2);
+  Fill(rng, beta, n, 1);
+  double mean = 0;
+  for (uint32_t i = 0; i < n; ++i)
+    mean += x[i];
+  mean /= n;
+  double variance = 0;
+  for (uint32_t i = 0; i < n; ++i)
+    variance += (x[i] - mean) * (x[i] - mean);
+  const double inverse = 1.0 / std::sqrt(variance / n + kEpsilon);
+  for (uint32_t i = 0; i < n; ++i)
+    expected[i] = (x[i] - mean) * inverse * gamma[i] + beta[i];
+  LayerNorm(x, y, n, gamma, beta, kEpsilon);
+  Log("layer_norm %lu: ", static_cast<unsigned long>(n));
+  return Compare(y, expected, n, 1e-4);
+}
+
+}  // namespace
+
+int main() {
+  Rng rng(6);
+  int failures = 0;
+  // bert_tiny and MiniLM hidden sizes, an odd size, and nonzero means
+  for (const uint32_t n : {33u, 128u, 384u, 4096u}) {
+    Fill(rng, x, n, 3);
+    const float mean = rng.Uniform(-2, 2);
+    for (uint32_t i = 0; i < n; ++i)
+      x[i] += mean;
+    failures += TestCase(rng, n);
+  }
+  // Zero variance leaves only epsilon, the output is beta only if x - mean is exactly 0
+  std::fill_n(x, 64, 1.25f);
+  failures += TestCase(rng, 64);
+  x[0] = 7;
+  failures += TestCase(rng, 1);
+  Log("layer_norm_test: %d failing cases\n", failures);
+  return failures;
+}

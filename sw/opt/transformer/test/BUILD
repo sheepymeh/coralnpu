@@ -8,6 +8,7 @@ TESTS = [
     "dot_test",
     "rope_test",
     "silu_mul_test",
+    "layer_norm_test",
 ]
 
 [
