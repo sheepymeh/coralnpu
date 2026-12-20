@@ -31,6 +31,7 @@ VECTORIZE_REDUCTIONS = VECTORIZE_FLOAT + ["-fassociative-math"]
         target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     )
     for name, copts in {
+        "dequantize": VECTORIZE,
         "quantize": VECTORIZE_REDUCTIONS,
     }.items()
 ]
