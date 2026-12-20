@@ -20,6 +20,8 @@ def kernel_test(name, srcs, deps = [], hdl_toplevel = "RvvCoreMiniAxi"):
         srcs = srcs,
         dtcm_size_kbytes = 1024,
         enable_vmem = False,
+        # Mismatches log floats, nano printf drops them otherwise
+        features = ["printf_float"],
         itcm_size_kbytes = 1024,
         stack_size_bytes = 16384,
         deps = deps + ["//sw/opt/test:test_util"],
