@@ -4,6 +4,7 @@ package(default_visibility = ["//visibility:public"])
 
 TESTS = [
     "quantize_test",
+    "dequantize_test",
 ]
 
 [
