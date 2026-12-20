@@ -34,6 +34,7 @@ VECTORIZE_REDUCTIONS = VECTORIZE_FLOAT + ["-fassociative-math"]
         "dequantize": VECTORIZE,
         "project": ["-O3"],
         "quantize": VECTORIZE_REDUCTIONS,
+        "rope": VECTORIZE + ["-mrvv-max-lmul=m4"],  # spills at m8
     }.items()
 ]
 

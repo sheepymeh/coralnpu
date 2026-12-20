@@ -8,6 +8,7 @@ exports_files(["project_test.cc"])
 TESTS = [
     "quantize_test",
     "dequantize_test",
+    "rope_test",
     "project_test",
 ]
 
