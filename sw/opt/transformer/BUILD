@@ -43,6 +43,7 @@ cc_library(
         "layer_norm": VECTORIZE_REDUCTIONS,
         "project": ["-O3"],
         "quantize": VECTORIZE_REDUCTIONS,
+        "rms_norm": VECTORIZE_REDUCTIONS,
         "rope": VECTORIZE + ["-mrvv-max-lmul=m4"],  # spills at m8
         "silu_mul": VECTORIZE_FLOAT,
     }.items()
