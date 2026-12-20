@@ -39,6 +39,7 @@ cc_library(
     )
     for name, copts in {
         "dequantize": VECTORIZE,
+        "gelu_erf": VECTORIZE_FLOAT,
         "layer_norm": VECTORIZE_REDUCTIONS,
         "project": ["-O3"],
         "quantize": VECTORIZE_REDUCTIONS,

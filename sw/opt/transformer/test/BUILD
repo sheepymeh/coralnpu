@@ -11,6 +11,7 @@ TESTS = [
     "rope_test",
     "silu_mul_test",
     "layer_norm_test",
+    "gelu_erf_test",
     "project_test",
 ]
 
