@@ -58,3 +58,10 @@ cc_library(
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     deps = [":vector_math"],
 )
+
+cc_library(
+    name = "rms_norm",
+    srcs = ["rms_norm.cc"],
+    hdrs = ["rms_norm.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+)

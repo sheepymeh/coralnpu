@@ -10,6 +10,7 @@ TESTS = [
     "silu_mul_test",
     "layer_norm_test",
     "gelu_erf_test",
+    "rms_norm_test",
 ]
 
 [
