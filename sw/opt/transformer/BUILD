@@ -22,6 +22,12 @@ VECTORIZE_FLOAT = VECTORIZE + [
 # -ffast-math would also divide by reciprocals and round differently
 VECTORIZE_REDUCTIONS = VECTORIZE_FLOAT + ["-fassociative-math"]
 
+cc_library(
+    name = "vector_math",
+    hdrs = ["vector_math.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+)
+
 [
     cc_library(
         name = name,
@@ -29,12 +35,14 @@ VECTORIZE_REDUCTIONS = VECTORIZE_FLOAT + ["-fassociative-math"]
         hdrs = [name + ".h"],
         copts = copts,
         target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+        deps = [":vector_math"],
     )
     for name, copts in {
         "dequantize": VECTORIZE,
         "project": ["-O3"],
         "quantize": VECTORIZE_REDUCTIONS,
         "rope": VECTORIZE + ["-mrvv-max-lmul=m4"],  # spills at m8
+        "silu_mul": VECTORIZE_FLOAT,
     }.items()
 ]
 

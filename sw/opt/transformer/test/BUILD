@@ -9,6 +9,7 @@ TESTS = [
     "quantize_test",
     "dequantize_test",
     "rope_test",
+    "silu_mul_test",
     "project_test",
 ]
 
