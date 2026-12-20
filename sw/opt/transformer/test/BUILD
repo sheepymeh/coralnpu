@@ -13,6 +13,7 @@ TESTS = [
     "layer_norm_test",
     "gelu_erf_test",
     "rms_norm_test",
+    "argmax_test",
     "project_test",
 ]
 

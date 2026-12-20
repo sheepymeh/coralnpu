@@ -38,6 +38,7 @@ cc_library(
         deps = [":vector_math"],
     )
     for name, copts in {
+        "argmax": VECTORIZE_FLOAT,
         "dequantize": VECTORIZE,
         "gelu_erf": VECTORIZE_FLOAT,
         "layer_norm": VECTORIZE_REDUCTIONS,
