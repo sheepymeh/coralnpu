@@ -39,6 +39,7 @@ cc_library(
     )
     for name, copts in {
         "dequantize": VECTORIZE,
+        "layer_norm": VECTORIZE_REDUCTIONS,
         "project": ["-O3"],
         "quantize": VECTORIZE_REDUCTIONS,
         "rope": VECTORIZE + ["-mrvv-max-lmul=m4"],  # spills at m8
