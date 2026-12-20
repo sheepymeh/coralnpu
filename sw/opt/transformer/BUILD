@@ -32,6 +32,7 @@ VECTORIZE_REDUCTIONS = VECTORIZE_FLOAT + ["-fassociative-math"]
     )
     for name, copts in {
         "dequantize": VECTORIZE,
+        "project": ["-O3"],
         "quantize": VECTORIZE_REDUCTIONS,
     }.items()
 ]
