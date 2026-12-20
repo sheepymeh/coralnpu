@@ -50,3 +50,11 @@ cc_library(
     hdrs = ["layer_norm.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
 )
+
+cc_library(
+    name = "gelu_erf",
+    srcs = ["gelu_erf.cc"],
+    hdrs = ["gelu_erf.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [":vector_math"],
+)
