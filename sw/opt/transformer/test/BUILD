@@ -6,6 +6,7 @@ TESTS = [
     "quantize_test",
     "dequantize_test",
     "dot_test",
+    "rope_test",
 ]
 
 [

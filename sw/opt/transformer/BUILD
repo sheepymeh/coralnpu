@@ -22,3 +22,10 @@ cc_library(
     hdrs = ["dot.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
 )
+
+cc_library(
+    name = "rope",
+    srcs = ["rope.cc"],
+    hdrs = ["rope.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+)
