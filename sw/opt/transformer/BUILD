@@ -15,3 +15,10 @@ cc_library(
     hdrs = ["dequantize.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
 )
+
+cc_library(
+    name = "dot",
+    srcs = ["dot.cc"],
+    hdrs = ["dot.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+)
