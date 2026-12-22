@@ -1555,5 +1555,37 @@ async def core_mini_axi_mem_sweep_test(fixture):
     )
 
 
+@coralflow_test(read_delay_cycles=64, write_delay_cycles=64)
+async def core_mini_axi_dma_bandwidth_test(fixture):
+    """Copies keep 16 external reads and 8 writes in flight at long latency."""
+    # Requests in flight that bound each copy
+    copies = {
+        'dtcm_copy': 16,
+        'extmem_from_dtcm': 8,
+        'extmem_from_extmem': 8,
+    }
+    r = runfiles.Create()
+    elf_path = r.Rlocation("coralnpu_hw/tests/cocotb/dma_bandwidth_test.elf")
+    await fixture.load_elf_and_lookup_symbols(
+        elf_path,
+        ['extmem_src', 'results', *copies],
+    )
+
+    size = 4096
+    data = np.random.randint(0, 256, size, dtype=np.uint8)
+    await fixture.write('extmem_src', data)
+    await fixture.run_to_halt(timeout_cycles=50000)
+
+    results = (await fixture.read('results', 3 * 8)).view(np.uint32)
+    for (copy, in_flight), status, cycles in zip(copies.items(), results[0::2],
+                                                 results[1::2]):
+        cocotb.log.info(f"{copy}: {cycles} cycles")
+        assert status & 0x6 == 0x2, f"{copy}: STATUS=0x{status:08x}"
+        assert np.array_equal(await fixture.read(copy, size), data), copy
+        # 16 bytes per request, allow 16 cycles on top of the memory delay
+        max_cycles = size // 16 // in_flight * (64 + 16)
+        assert cycles <= max_cycles, f"{copy}: {cycles} > {max_cycles} cycles"
+
+
 if __name__ == "__main__":
     coralflow_main()

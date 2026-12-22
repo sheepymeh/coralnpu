@@ -19,7 +19,7 @@ import chisel3.util._
 
 import bus._
 import common._
-import dma.DmaCore
+import dma.{DmaCore, DmaGeometry}
 
 class CoreTlulInstrUser extends Bundle with TLUL_A_User_InstrType {
   val instr_type = UInt(4.W)
@@ -519,22 +519,20 @@ class CoreAxi(p: Parameters, coreModuleName: String) extends RawModule {
       dmaRouter.io.tl_h <> dmaCore.get.io.tl_host
       bankedDtcm.io.tl_h(4) <> dmaRouter.io.tl_d(0)
 
-      // Lanes are source[3:0]. Fill and drain can share a lane when fill starts the next
-      // pass while drain's last Puts are still unacked; the remapper stalls that request,
-      // which costs throughput only.
-      val dmaExtP       = p.toTLUL().shrinkId(2)
-      val dmaIdRemapper = Module(
-        new TlulIdRemapper(p.toTLUL(), dmaExtP, () => new NoUser, () => new NoUser)
+      // DmaCore tags fill/drain in source[0], but fill only sends Gets and drain only Puts.
+      // Drop that bit so ExtArbiter keeps the whole tag, and restore it from the response
+      // opcode. AXI read and write IDs are independent, so a Get and a Put may share a tag.
+      require(
+        p.toTLUL().shrinkId(2).o >= DmaGeometry.bypassTagWidth.max(log2Ceil(p.toTLUL().w)),
+        "ExtArbiter would truncate DMA tags"
       )
-      dmaIdRemapper.io.tl_a_in <> dmaRouter.io.tl_d(1).a
-      dmaRouter.io.tl_d(1).d <> dmaIdRemapper.io.tl_d_out
-
       val dmaExtHostWire = Wire(new TLULHost2Device[NoUser, NoUser](p.toTLUL()))
-      dmaExtHostWire.a <> dmaIdRemapper.io.tl_a_out
-      dmaIdRemapper.io.tl_d_in.valid       := dmaExtHostWire.d.valid
-      dmaExtHostWire.d.ready               := dmaIdRemapper.io.tl_d_in.ready
-      dmaIdRemapper.io.tl_d_in.bits        := dmaExtHostWire.d.bits
-      dmaIdRemapper.io.tl_d_in.bits.source := dmaExtHostWire.d.bits.source(dmaExtP.o - 1, 0)
+      dmaExtHostWire <> dmaRouter.io.tl_d(1)
+      dmaExtHostWire.a.bits.source       := dmaRouter.io.tl_d(1).a.bits.source >> 1
+      dmaRouter.io.tl_d(1).d.bits.source := Cat(
+        dmaExtHostWire.d.bits.source,
+        dmaExtHostWire.d.bits.opcode === TLULOpcodesD.AccessAck.asUInt
+      )
       dmaExtHostWire
     }
 
@@ -546,7 +544,8 @@ class CoreAxi(p: Parameters, coreModuleName: String) extends RawModule {
         p.axi2IdBits,
         () => new CoreTlulInstrUser,
         () => new NoUser,
-        maxReadTx = p.tlul2AxiMaxReadTx,
+        // DMA copies can keep one read in flight per bypass slot
+        maxReadTx = if (p.enableDma) DmaGeometry.bypassDepth else p.tlul2AxiMaxReadTx,
         maxWriteTx = p.tlul2AxiMaxWriteTx
       )
     )
