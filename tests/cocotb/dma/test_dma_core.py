@@ -768,6 +768,42 @@ async def test_dma_bypass_bus_error(dut):
     dut._log.info("bypass bus error PASSED")
 
 
+@cocotb.test()
+async def test_dma_clear_error_while_busy(dut):
+    """CLEAR_ERROR at any point of a failing job neither revives it nor blocks the next one."""
+    agent = await setup(dut, min_latency=5, max_latency=15)
+    length = 1024
+    next_dst = DST_BASE + 0x10000
+    cleared_while_busy = 0
+    for delay in range(0, 40, 2):
+        agent.preload_random(SRC_BASE, length)
+        agent.error_addrs.add(SRC_BASE + 20 * N)
+        done_before = await csr_read(dut, DONE_COUNT)
+        await submit(dut, copy_descriptor(SRC_BASE, DST_BASE, length))
+        status = await wait_done(dut, timeout_for(length, agent))
+        assert status & STATUS_XFER_ERR, f"expected xfer_error, got 0x{status:02x}"
+
+        await ClockCycles(dut.clock, delay + 1)
+        cleared_while_busy += int(dut.io_busy.value)
+        # Next job is submitted right after the clear, behind the failed one
+        agent.error_addrs.clear()
+        words = copy_descriptor(SRC_BASE, next_dst, length)
+        src_bytes = agent.preload_random(SRC_BASE, length)
+        before = agent.fill_pattern(next_dst, copy_extent(words))
+        assert await submit(dut, words) == (0, 0), "submit stalled"
+        await wait_not_busy(dut, timeout_for(length, agent))
+        await ClockCycles(dut.clock, 2)
+        status = await csr_read(dut, STATUS)
+        assert status & STATUS_DONE and not status & STATUS_ERROR, (
+            f"delay {delay}: status 0x{status:02x}"
+        )
+        assert await done_delta(dut, done_before) == 1, "failed job counted"
+        check_rows(dut, agent, src_bytes, words, before)
+        agent.assert_quiescent()
+    assert cleared_while_busy, "every clear came after the failed job ended"
+    dut._log.info("clear error while busy PASSED")
+
+
 def preload_rows(agent, src, rows, row_bytes, src_stride):
     """Random source covering every row, including each row's last-beat over-read."""
     return agent.preload_random(

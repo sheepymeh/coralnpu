@@ -122,7 +122,9 @@ class DmaCsr(p: TLULParameters) extends Module {
   val alignErrReg = RegInit(false.B)
   val cfgErrReg   = RegInit(false.B)
   val xferErrReg  = RegInit(false.B)
-  val errorAny    = alignErrReg || cfgErrReg || xferErrReg
+  // Kept until the job ends, so clearing the sticky error cannot resume a failed job
+  val jobFailed = RegInit(false.B)
+  val errorAny  = alignErrReg || cfgErrReg || xferErrReg
 
   val state   = RegInit(CsrState.sIdle)
   val idle    = state === CsrState.sIdle
@@ -338,9 +340,9 @@ class DmaCsr(p: TLULParameters) extends Module {
   // Errors are sticky: only an explicit CTRL.clear_error write clears them.
   // A job finishes cleanly when it ends without a bus error; a bad submit meanwhile does
   // not abort it. doneReg means "a job finished cleanly since the last start".
-  val cleanFinish = allDone && !xferErrReg
+  val cleanFinish = allDone && !jobFailed
   val badSubmit   = submitDisabled || (submitChecked && (alignError || cfgError))
-  val newXferErr  = io.engineError && !xferErrReg
+  val newXferErr  = io.engineError && !jobFailed
   doneReg     := MuxCase(doneReg, Seq(startOk -> false.B, cleanFinish -> true.B))
   alignErrReg := MuxCase(
     alignErrReg,
@@ -350,7 +352,8 @@ class DmaCsr(p: TLULParameters) extends Module {
     cfgErrReg,
     Seq((submitDisabled || (submitChecked && cfgError)) -> true.B, clearErr -> false.B)
   )
-  xferErrReg := Mux(clearErr, false.B, Mux(io.engineError, true.B, xferErrReg))
+  jobFailed  := !allDone && (jobFailed || io.engineError)
+  xferErrReg := MuxCase(xferErrReg, Seq(newXferErr -> true.B, clearErr -> false.B))
   doneCount  := Mux(cleanFinish, doneCount + 1.U, doneCount)
 
   // A newly set error drops every waiting descriptor once the running job's head has been
@@ -365,7 +368,7 @@ class DmaCsr(p: TLULParameters) extends Module {
   io.busy  := running || anyQueued
   io.error := errorAny
   // Only bus errors abort the running job; align/config errors only reject the submit.
-  io.abort := xferErrReg
+  io.abort := jobFailed
 
   assert(!io.fillDesc.fire || startOk || running, "Fill descriptor issued outside a transfer")
   assert(!io.drainDesc.fire || startOk || running, "Drain descriptor issued outside a transfer")
