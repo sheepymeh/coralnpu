@@ -82,6 +82,7 @@ DMA_CORE_TESTCASES = [
     "test_dma_strided_randomized",
     "test_dma_bypass_used",
     "test_dma_bypass_bus_error",
+    "test_dma_clear_error_while_busy",
     "test_dma_2d_copy",
     "test_dma_2d_copy_randomized",
     "test_dma_push_scalar_vs_vector",
