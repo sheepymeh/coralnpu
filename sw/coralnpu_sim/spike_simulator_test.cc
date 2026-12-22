@@ -245,6 +245,29 @@ TEST(SpikeSimulatorTest, ZicntrShadowAliasesAndTimeTrap) {
   EXPECT_EQ(sim.ReadRegister("mcycle"), 0x55667788u);
 }
 
+TEST(SpikeSimulatorTest, HpmCounterShadowsReadZero) {
+  SpikeSimulator sim;
+  const uint32_t kProg        = 0x00000100u;
+  const uint32_t prog_insns[] = {
+      0xC03022F3u,  // csrr x5, hpmcounter3
+      0xC1F02373u,  // csrr x6, hpmcounter31
+      0xC83023F3u,  // csrr x7, hpmcounter3h
+      0xC9F02E73u,  // csrr x28, hpmcounter31h
+  };
+  for (size_t i = 0; i < 4; ++i) {
+    sim.WriteWord(kProg + 4 * i, prog_insns[i]);
+  }
+  for (const char *reg : {"x5", "x6", "x7", "x28"}) {
+    sim.WriteRegister(reg, 0xFFFFFFFFu);
+  }
+  sim.WriteRegister("pc", kProg);
+  ASSERT_EQ(sim.Step(4), 4);
+  EXPECT_EQ(sim.GetPC(), kProg + 16);
+  for (const char *reg : {"x5", "x6", "x7", "x28"}) {
+    EXPECT_EQ(sim.ReadRegister(reg), 0u) << reg;
+  }
+}
+
 TEST(SpikeSimulatorTest, VectorRegisterReadWrite128Bit) {
   SpikeSimulator sim;
 

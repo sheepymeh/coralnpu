@@ -157,7 +157,8 @@ static void ConfigureCoralNpuCsrs(processor_t *proc, int num_programmable_hpm_co
   state->add_csr(CSR_MCOUNTINHIBIT,
                  state->mcountinhibit = std::make_shared<masked_csr_t>(
                      proc, CSR_MCOUNTINHIBIT, MCOUNTINHIBIT_CY | MCOUNTINHIBIT_IR | hpm_bits, 0));
-  // Expose cycle/instret[h] read-only shadows while keeping time/timeh (0xC01/0xC81) unimplemented.
+  // Expose cycle/instret/hpmcounterN[h] read-only shadows while keeping time/timeh (0xC01/0xC81)
+  // unimplemented.
   state->add_csr(CSR_CYCLE, std::make_shared<counter_proxy_csr_t>(proc, CSR_CYCLE,
                                                                   state->csrmap.at(CSR_MCYCLE)));
   state->add_csr(CSR_INSTRET, std::make_shared<counter_proxy_csr_t>(
@@ -167,6 +168,16 @@ static void ConfigureCoralNpuCsrs(processor_t *proc, int num_programmable_hpm_co
                                    proc, CSR_CYCLEH, state->csrmap.at(CSR_MCYCLEH)));
     state->add_csr(CSR_INSTRETH, std::make_shared<counter_proxy_csr_t>(
                                      proc, CSR_INSTRETH, state->csrmap.at(CSR_MINSTRETH)));
+  }
+  for (reg_t i = 0; i < 29; ++i) {
+    state->add_csr(CSR_HPMCOUNTER3 + i,
+                   std::make_shared<counter_proxy_csr_t>(proc, CSR_HPMCOUNTER3 + i,
+                                                         state->csrmap.at(CSR_MHPMCOUNTER3 + i)));
+    if (proc->get_xlen() == 32) {
+      state->add_csr(CSR_HPMCOUNTER3H + i,
+                     std::make_shared<counter_proxy_csr_t>(
+                         proc, CSR_HPMCOUNTER3H + i, state->csrmap.at(CSR_MHPMCOUNTER3H + i)));
+    }
   }
 }
 
