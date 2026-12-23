@@ -77,6 +77,17 @@ cc_library(
 )
 
 cc_library(
+    name = "mean",
+    srcs = ["mean.cc"],
+    hdrs = ["mean.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [
+        ":accumulator_util",
+        "@tflite_micro//tensorflow/lite/micro:op_resolvers",
+    ],
+)
+
+cc_library(
     name = "pad",
     srcs = ["pad.cc"],
     hdrs = ["pad.h"],

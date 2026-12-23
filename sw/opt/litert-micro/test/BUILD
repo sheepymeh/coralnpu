@@ -90,6 +90,7 @@ coralflow_test(
     for name, kernels in {
         "add_test": ["//sw/opt/litert-micro:add"],
         "average_pool_test": ["//sw/opt/litert-micro:pooling"],
+        "mean_test": ["//sw/opt/litert-micro:mean"],
         "pad_test": ["//sw/opt/litert-micro:pad"],
     }.items()
 ]
