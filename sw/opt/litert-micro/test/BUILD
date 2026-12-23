@@ -75,13 +75,19 @@ coralflow_test(
     ],
 )
 
-kernel_test(
-    name = "add_test",
-    srcs = ["add_test.cc"],
-    deps = [
-        "//sw/opt/litert-micro:add",
-        "//sw/opt/test:kernel_runner",
-        "@tflite_micro//tensorflow/lite/micro:op_resolvers",
-        "@tflite_micro//tensorflow/lite/micro:test_helpers",
-    ],
-)
+[
+    kernel_test(
+        name = name,
+        srcs = [name + ".cc"],
+        deps = kernels + [
+            "//sw/opt/test:kernel_cases",
+            "//sw/opt/test:kernel_runner",
+            "@tflite_micro//tensorflow/lite/micro:op_resolvers",
+            "@tflite_micro//tensorflow/lite/micro:test_helpers",
+        ],
+    )
+    for name, kernels in {
+        "add_test": ["//sw/opt/litert-micro:add"],
+        "pad_test": ["//sw/opt/litert-micro:pad"],
+    }.items()
+]

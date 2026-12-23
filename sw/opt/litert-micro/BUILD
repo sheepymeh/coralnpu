@@ -77,6 +77,17 @@ cc_library(
 )
 
 cc_library(
+    name = "pad",
+    srcs = ["pad.cc"],
+    hdrs = ["pad.h"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [
+        "//sw/opt:rvv_opt",
+        "@tflite_micro//tensorflow/lite/micro:op_resolvers",
+    ],
+)
+
+cc_library(
     name = "pooling",
     srcs = ["pooling.cc"],
     hdrs = ["pooling.h"],
