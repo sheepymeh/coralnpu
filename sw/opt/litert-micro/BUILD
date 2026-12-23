@@ -93,6 +93,7 @@ cc_library(
     hdrs = ["pooling.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     deps = [
+        ":accumulator_util",
         "@tflite_micro//tensorflow/lite/kernels/internal:reference_base",
         "@tflite_micro//tensorflow/lite/micro:op_resolvers",
         "@tflite_micro//tensorflow/lite/micro/kernels:micro_ops",

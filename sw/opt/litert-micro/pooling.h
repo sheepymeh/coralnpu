@@ -20,6 +20,10 @@
 
 namespace coralnpu_v2::opt::litert_micro {
 
+// int8 AVERAGE_POOL_2D, one window over whole image, on RVV, bit-exact with TFLM reference kernel
+// Other windows and types use reference kernel
+TFLMRegistration Register_AVERAGE_POOL_2D();
+
 TFLMRegistration Register_MAX_POOL_2D();
 
 void MaxPool(const tflite::PoolParams &params, const tflite::RuntimeShape &input_shape,

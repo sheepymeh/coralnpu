@@ -41,6 +41,29 @@ inline vint32m8_t ScaleExact(vint32m8_t x, int32_t multiplier, int right_shift, 
   return __riscv_vssra_vx_i32m8(x, right_shift, __RISCV_VXRM_RNU, vl);
 }
 
+// int32 to int8, min and max within int8
+inline void StoreClamped(vint32m8_t x, int32_t min, int32_t max, size_t vl, int8_t *out) {
+  x = __riscv_vmin_vx_i32m8(__riscv_vmax_vx_i32m8(x, min, vl), max, vl);
+  __riscv_vse8_v_i8m2(out, __riscv_vncvt_x_x_w_i8m2(__riscv_vncvt_x_x_w_i16m4(x, vl), vl), vl);
+}
+
+// Sums of vl <= 32 channels over pixels, which are `channels` apart
+inline vint32m8_t SumPixels(const int8_t *in, int pixels, int channels, size_t vl) {
+  constexpr int kMaxInt16Pixels = 256;  // more can overflow int16
+
+  vint32m8_t sum = __riscv_vmv_v_x_i32m8(0, vl);
+  while (pixels > 0) {
+    const int block  = std::min(pixels, kMaxInt16Pixels);
+    vint16m4_t sum16 = __riscv_vmv_v_x_i16m4(0, vl);
+    for (int p = 0; p < block; ++p, in += channels) {
+      sum16 = __riscv_vwadd_wv_i16m4(sum16, __riscv_vle8_v_i8m2(in, vl), vl);
+    }
+    sum = __riscv_vwadd_wv_i32m8(sum, sum16, vl);
+    pixels -= block;
+  }
+  return sum;
+}
+
 inline void PrepareShiftParams(uint8_t *left, uint8_t *right, const int32_t *shift_in, int out_d) {
   int out_ch        = 0;
   size_t out_ch_rem = out_d;

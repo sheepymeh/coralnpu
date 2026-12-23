@@ -82,12 +82,14 @@ coralflow_test(
         deps = kernels + [
             "//sw/opt/test:kernel_cases",
             "//sw/opt/test:kernel_runner",
+            "@tflite_micro//tensorflow/lite/kernels:padding",
             "@tflite_micro//tensorflow/lite/micro:op_resolvers",
             "@tflite_micro//tensorflow/lite/micro:test_helpers",
         ],
     )
     for name, kernels in {
         "add_test": ["//sw/opt/litert-micro:add"],
+        "average_pool_test": ["//sw/opt/litert-micro:pooling"],
         "pad_test": ["//sw/opt/litert-micro:pad"],
     }.items()
 ]

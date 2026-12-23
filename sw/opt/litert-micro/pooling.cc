@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "sw/opt/litert-micro/accumulator_util.h"
 #include "tensorflow/lite/kernels/internal/reference/integer_ops/pooling.h"
 #include "tensorflow/lite/kernels/internal/tensor_ctypes.h"
 #include "tensorflow/lite/kernels/kernel_util.h"
@@ -119,7 +120,59 @@ TfLiteStatus MaxEval(TfLiteContext *context, TfLiteNode *node) {
   return tflite::Register_MAX_POOL_2D().invoke(context, node);
 }
 
+// One window covering whole in[pixels][channels]
+void GlobalAveragePool(const tflite::OpDataPooling &data, int pixels, int channels,
+                       const int8_t *in, int8_t *out) {
+  const int half = pixels / 2;
+  for (int c = 0; c < channels;) {
+    const size_t vl      = __riscv_vsetvl_e8m2(channels - c);
+    const vint32m8_t sum = SumPixels(in + c, pixels, channels, vl);
+    // Division truncates, so add half away from zero to round like TFLM
+    const vbool4_t positive = __riscv_vmsgt_vx_i32m8_b4(sum, 0, vl);
+    const vint32m8_t rounded =
+        __riscv_vadd_vx_i32m8_mu(positive, __riscv_vsub_vx_i32m8(sum, half, vl), sum, half, vl);
+    StoreClamped(__riscv_vdiv_vx_i32m8(rounded, pixels, vl), data.activation_min,
+                 data.activation_max, vl, out + c);
+    c += vl;
+  }
+}
+
+TfLiteStatus AverageEval(TfLiteContext *context, TfLiteNode *node) {
+  const auto &params = *static_cast<const TfLitePoolParams *>(node->builtin_data);
+  // On the stack as op data may be in slow external memory and int8 stores force reloads of it
+  const tflite::OpDataPooling data = *static_cast<const tflite::OpDataPooling *>(node->user_data);
+  const TfLiteEvalTensor *input =
+      tflite::micro::GetEvalInput(context, node, tflite::kPoolingInputTensor);
+  TfLiteEvalTensor *output =
+      tflite::micro::GetEvalOutput(context, node, tflite::kPoolingOutputTensor);
+  const int *in_dims  = input->dims->data;
+  const int *out_dims = output->dims->data;
+
+  // Window starts at -padding
+  const bool global = out_dims[1] == 1 && out_dims[2] == 1 &&
+                      params.filter_height - data.padding.height >= in_dims[1] &&
+                      params.filter_width - data.padding.width >= in_dims[2];
+  if (input->type != kTfLiteInt8 || !global) {
+    return tflite::Register_AVERAGE_POOL_2D().invoke(context, node);
+  }
+
+  const int pixels   = in_dims[1] * in_dims[2];
+  const int channels = in_dims[3];
+  for (int b = 0; b < in_dims[0]; ++b) {
+    GlobalAveragePool(data, pixels, channels,
+                      tflite::micro::GetTensorData<int8_t>(input) + b * pixels * channels,
+                      tflite::micro::GetTensorData<int8_t>(output) + b * channels);
+  }
+  return kTfLiteOk;
+}
+
 }  // namespace
+
+TFLMRegistration Register_AVERAGE_POOL_2D() {
+  auto registration   = tflite::Register_AVERAGE_POOL_2D();
+  registration.invoke = AverageEval;
+  return registration;
+}
 
 TFLMRegistration Register_MAX_POOL_2D() {
   auto registration   = tflite::Register_MAX_POOL_2D();
