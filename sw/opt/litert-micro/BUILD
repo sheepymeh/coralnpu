@@ -38,6 +38,8 @@ cc_library(
     name = "depthwise_conv",
     srcs = [
         "depthwise_conv.cc",
+        "depthwise_conv_3x3.cc",
+        "depthwise_conv_3x3.h",
     ],
     hdrs = ["depthwise_conv.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],

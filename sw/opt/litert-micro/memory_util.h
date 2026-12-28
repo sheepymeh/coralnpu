@@ -23,6 +23,8 @@
 
 namespace coralnpu_v2::opt::litert_micro {
 
+struct DepthwiseStrip;
+
 struct OpDataConvCustom : public tflite::OpDataConv {
   int accs_buffer_index;
   int16_t *repacked_weights;
@@ -30,6 +32,7 @@ struct OpDataConvCustom : public tflite::OpDataConv {
   int tiled_input_buffer_index;
   int generic_tiled_buffer_index;
   int8_t *repacked_weights_generic;
+  const DepthwiseStrip *depthwise_strips;  // null if EvalDepthwise3x3 does not support the op
 };
 
 struct AlignedFree {
