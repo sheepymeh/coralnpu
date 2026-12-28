@@ -21,6 +21,7 @@
 #include <cstdlib>
 
 #include "sw/opt/litert-micro/accumulator_util.h"
+#include "sw/opt/litert-micro/depthwise_conv_3x3.h"
 #include "sw/opt/litert-micro/memory_util.h"
 #include "sw/opt/rvv_opt.h"
 #include "tensorflow/lite/kernels/internal/reference/integer_ops/depthwise_conv.h"
@@ -449,24 +450,29 @@ void *DepthwiseConvInit(TfLiteContext *context, const char *buffer, size_t lengt
 TfLiteStatus DepthwiseConvPrepare(TfLiteContext *context, TfLiteNode *node) {
   TF_LITE_ENSURE_OK(context, tflite::DepthwiseConvPrepare(context, node));
 
-  OpDataConvCustom *data              = static_cast<OpDataConvCustom *>(node->user_data);
+  auto *data                          = static_cast<OpDataConvCustom *>(node->user_data);
   tflite::MicroContext *micro_context = tflite::GetMicroContext(context);
+  TfLiteTensor *input  = micro_context->AllocateTempInputTensor(node, kDepthwiseConvInputTensor);
+  TfLiteTensor *filter = micro_context->AllocateTempInputTensor(node, kDepthwiseConvWeightsTensor);
+  TfLiteTensor *bias   = micro_context->AllocateTempInputTensor(node, kDepthwiseConvBiasTensor);
   TfLiteTensor *output = micro_context->AllocateTempOutputTensor(node, kDepthwiseConvOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
+  TF_LITE_ENSURE(context, input != nullptr && filter != nullptr && output != nullptr);
 
-  const int batches       = output->dims->data[0];
-  const int output_height = output->dims->data[1];
-  const int output_width  = output->dims->data[2];
-  const int output_depth  = output->dims->data[3];
+  TfLiteStatus status = PrepareDepthwise3x3(
+      context, *static_cast<const TfLiteDepthwiseConvParams *>(node->builtin_data), *input, *filter,
+      bias, *output, data);
+  if (status == kTfLiteOk && data->depthwise_strips == nullptr) {
+    status = context->RequestScratchBufferInArena(
+        context, tflite::NumElements(output) * sizeof(int32_t), &data->accs_buffer_index);
+  }
 
-  size_t required_bytes = batches * output_height * output_width * output_depth * sizeof(int32_t);
-
-  TF_LITE_ENSURE_STATUS(
-      context->RequestScratchBufferInArena(context, required_bytes, &data->accs_buffer_index));
-
+  micro_context->DeallocateTempTfLiteTensor(input);
+  micro_context->DeallocateTempTfLiteTensor(filter);
+  if (bias != nullptr) {
+    micro_context->DeallocateTempTfLiteTensor(bias);
+  }
   micro_context->DeallocateTempTfLiteTensor(output);
-
-  return kTfLiteOk;
+  return status;
 }
 
 TfLiteStatus DepthwiseConvEval(TfLiteContext *context, TfLiteNode *node) {
@@ -476,12 +482,16 @@ TfLiteStatus DepthwiseConvEval(TfLiteContext *context, TfLiteNode *node) {
   const auto &params = *(reinterpret_cast<TfLiteDepthwiseConvParams *>(node->builtin_data));
   const auto &data   = *(static_cast<const OpDataConvCustom *>(node->user_data));
 
+  TfLiteEvalTensor *output      = GetEvalOutput(context, node, kDepthwiseConvOutputTensor);
+  const TfLiteEvalTensor *input = GetEvalInput(context, node, kDepthwiseConvInputTensor);
+  if (data.depthwise_strips != nullptr) {
+    EvalDepthwise3x3(context, params, data, *input, output);
+    return kTfLiteOk;
+  }
+
   int32_t *accs_buf =
       static_cast<int32_t *>(context->GetScratchBuffer(context, data.accs_buffer_index));
   TFLITE_DCHECK_NE(accs_buf, nullptr);
-
-  TfLiteEvalTensor *output       = GetEvalOutput(context, node, kDepthwiseConvOutputTensor);
-  const TfLiteEvalTensor *input  = GetEvalInput(context, node, kDepthwiseConvInputTensor);
   const TfLiteEvalTensor *filter = GetEvalInput(context, node, kDepthwiseConvWeightsTensor);
   const TfLiteEvalTensor *bias =
       (NumInputs(node) == 3) ? GetEvalInput(context, node, kDepthwiseConvBiasTensor) : nullptr;

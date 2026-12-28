@@ -89,6 +89,10 @@ coralflow_test(
     )
     for name, kernels in {
         "add_test": ["//sw/opt/litert-micro:add"],
+        "depthwise_conv_test": [
+            "//sw/opt/litert-micro:depthwise_conv",
+            "//sw/opt/litert-micro:memory_util",
+        ],
         "average_pool_test": ["//sw/opt/litert-micro:pooling"],
         "mean_test": ["//sw/opt/litert-micro:mean"],
         "pad_test": ["//sw/opt/litert-micro:pad"],
