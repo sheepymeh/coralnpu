@@ -76,6 +76,29 @@ class OocBuildManagerTest(unittest.TestCase):
         self.assertIn("endmodule : RvvCore", stub)
         self.assertNotIn("assign v_out", stub)
 
+    def test_replace_blocks_with_stubs_keeps_the_rest(self):
+        sv = SAMPLE_SV.replace(
+            "module SCore",
+            "// module SCore (); endmodule\nmodule SCore",
+        )
+        stub = ooc_build_manager.extract_blackbox_stub(sv, "SCore")
+        shell = ooc_build_manager.replace_blocks_with_stubs(
+            sv, {"SCore": stub}
+        )
+        self.assertEqual(shell.count("(* black_box *)"), 1)
+        self.assertNotIn("LeafAlu #(.WIDTH", shell.split(stub)[1])
+        # The comment, other modules and instances of the block stay
+        self.assertIn("// module SCore (); endmodule", shell)
+        self.assertIn("SCore   u_s", shell)
+        self.assertEqual(
+            ooc_build_manager.extract_blackbox_stub(shell, "RvvCore"),
+            ooc_build_manager.extract_blackbox_stub(sv, "RvvCore"),
+        )
+        self.assertIn("module LeafAlu", shell)
+        self.assertEqual(
+            ooc_build_manager.replace_blocks_with_stubs(sv, {}), sv
+        )
+
     def test_dry_run_auto_detects_recommended_blocks_and_writes_artifacts(
         self
     ):

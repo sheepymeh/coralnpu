@@ -20,7 +20,8 @@ to CoralNPU's heavy RTL blocks.
    Stale blocks run concurrently (`--jobs N --threads-per-job M`) and write
    atomically via `.tmp` rename.
 4. **Black-Box Stubs & Non-Project Link Script**: Emits `<Module>_bb.sv`
-   (`(* black_box *)` port headers), `ooc_manifest.json`, and
+   (`(* black_box *)` port headers), `shell/<input>.sv` (the input with these
+   stubs instead of the blocks), `ooc_manifest.json`, and
    `link_ooc_blocks.tcl` (`read_checkpoint -cell` stitching before
    `opt_design` / DFX P&R).
 

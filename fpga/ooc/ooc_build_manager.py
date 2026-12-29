@@ -20,6 +20,7 @@ hashes each block's exact transitive RTL + defines + Vivado settings with
 SHA-256, hits a local OOC checkpoint cache for unchanged blocks, synthesizes
 stale blocks in parallel, and emits:
   - <out-dir>/<Module>_bb.sv       (exact (* black_box *) port stub)
+  - <out-dir>/shell/<input>.sv     (input with these stubs instead of the blocks)
   - <out-dir>/ooc_manifest.json    (per-block SHA-256 key, hit/miss, DCP path)
   - <out-dir>/link_ooc_blocks.tcl  (non-project read_checkpoint stitch helper)
 """
@@ -107,6 +108,19 @@ def extract_blackbox_stub(sv_text: str, module_name: str) -> str:
         )
     header = sv_text[start:end].strip()
     return f"(* black_box *)\n{header}\nendmodule : {module_name}\n"
+
+
+def replace_blocks_with_stubs(sv_text: str, stubs: dict[str, str]) -> str:
+    """Replaces the definitions of `stubs`' modules, keeping everything else as is."""
+    clean = swap_ooc_module.strip_sv_comments_and_strings(sv_text)
+    chunks: list[str] = []
+    pos = 0
+    for match in swap_ooc_module._MODULE_BLOCK_RE.finditer(clean):
+        if match.group(1) in stubs:
+            chunks += [sv_text[pos:match.start()], stubs[match.group(1)]]
+            pos = match.end()
+    chunks.append(sv_text[pos:])
+    return "".join(chunks)
 
 
 def detect_vivado_version(vivado_bin: str) -> str:
@@ -653,6 +667,13 @@ def main(argv: list[str] | None = None) -> int:
 
     link_tcl = out_dir / "link_ooc_blocks.tcl"
     write_link_tcl(link_tcl, results)
+
+    stubs = {r.module: Path(r.stub_path).read_text() for r in results}
+    shell_dir = out_dir / "shell"
+    shell_dir.mkdir(exist_ok=True)
+    for path, text in zip(sv_paths, raw_sv_texts):
+        (shell_dir /
+         path.name).write_text(replace_blocks_with_stubs(text, stubs))
 
     hits = sum(1 for r in results if r.cache_hit)
     print(
