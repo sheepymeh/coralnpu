@@ -127,6 +127,7 @@ class OocBuildManagerTest(unittest.TestCase):
             self.assertTrue((out_dir / "SCore_bb.sv").is_file())
             link_tcl = (out_dir / "link_ooc_blocks.tcl").read_text()
             self.assertIn("read_checkpoint -cell $_c", link_tcl)
+            self.assertNotIn(str(cache_dir), link_tcl)
             # Tcl runs unescaped brackets as commands
             self.assertIn(r"INFO: \[OOCLink\]", link_tcl)
             self.assertIn("RvvCore", link_tcl)
@@ -183,6 +184,8 @@ class OocBuildManagerTest(unittest.TestCase):
                 m1 = json.loads((out_dir / "ooc_manifest.json").read_text())
                 self.assertFalse(m1["blocks"][0]["cache_hit"])
                 self.assertFalse(m1["blocks"][1]["cache_hit"])
+                self.assertEqual((out_dir / "SCore.dcp").read_bytes(),
+                                 b"fake-dcp")
 
                 # 2nd run unchanged: 2 cache hits -> 0 Vivado builds!
                 self.assertEqual(ooc_build_manager.main(argv), 0)

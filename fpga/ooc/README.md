@@ -19,11 +19,12 @@ to CoralNPU's heavy RTL blocks.
    `~/.cache/coralnpu_ooc_dcp/<Module>_<key>.dcp` instantaneously (`0.0s`).
    Stale blocks run concurrently (`--jobs N --threads-per-job M`) and write
    atomically via `.tmp` rename.
-4. **Black-Box Stubs & Non-Project Link Script**: Emits `<Module>_bb.sv`
+4. **Black-Box Stubs & Link Script**: Emits `<Module>_bb.sv`
    (`(* black_box *)` port headers), `shell/<input>.sv` (the input with these
-   stubs instead of the blocks), `ooc_manifest.json`, and
-   `link_ooc_blocks.tcl` (`read_checkpoint -cell` stitching before
-   `opt_design` / DFX P&R).
+   stubs instead of the blocks), `ooc_manifest.json`, a copy of each block's
+   checkpoint, and `link_ooc_blocks.tcl` (`read_checkpoint -cell` stitching
+   before `opt_design` / DFX P&R). The output directory doesn't depend on the
+   cache afterwards.
 
 ## Quick Start
 

@@ -21,6 +21,7 @@ SHA-256, hits a local OOC checkpoint cache for unchanged blocks, synthesizes
 stale blocks in parallel, and emits:
   - <out-dir>/<Module>_bb.sv       (exact (* black_box *) port stub)
   - <out-dir>/shell/<input>.sv     (input with these stubs instead of the blocks)
+  - <out-dir>/<Module>.dcp         (copy of the cached checkpoint)
   - <out-dir>/ooc_manifest.json    (per-block SHA-256 key, hit/miss, DCP path)
   - <out-dir>/link_ooc_blocks.tcl  (non-project read_checkpoint stitch helper)
 """
@@ -276,6 +277,7 @@ def write_link_tcl(link_path: Path, results: list[OocBlockResult]) -> None:
         "# Source after synthesizing the top-level shell (with *_bb.sv stubs)",
         "# and before opt_design / place_design to bind cached OOC checkpoints.",
         "",
+        "set _ooc_dir [file dirname [file normalize [info script]]]",
     ]
     for res in results:
         lines.extend([
@@ -286,7 +288,7 @@ def write_link_tcl(link_path: Path, results: list[OocBlockResult]) -> None:
             f"}} else {{",
             f"    foreach _c $_cells {{",
             f"        puts \"INFO: \\[OOCLink\\] Binding {res.module} ({res.cache_key}) -> $_c\"",
-            f"        read_checkpoint -cell $_c {q(res.dcp_path)}",
+            f"        read_checkpoint -cell $_c [file join $_ooc_dir {q(res.module + '.dcp')}]",
             f"    }}",
             f"}}",
             "",
@@ -665,8 +667,12 @@ def main(argv: list[str] | None = None) -> int:
     }
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 
+    # Self-contained, as the cache may be cleared before linking
     link_tcl = out_dir / "link_ooc_blocks.tcl"
     write_link_tcl(link_tcl, results)
+    if not args.dry_run:
+        for res in results:
+            shutil.copyfile(res.dcp_path, out_dir / f"{res.module}.dcp")
 
     stubs = {r.module: Path(r.stub_path).read_text() for r in results}
     shell_dir = out_dir / "shell"
