@@ -37,3 +37,10 @@ TESTS = {
     )
     for name, deps in TESTS.items()
 ]
+
+kernel_test(
+    name = "project_test",
+    srcs = ["//sw/opt/transformer/test:project_test.cc"],
+    hdl_toplevel = "VmeCoreMiniAxi",
+    deps = ["//sw/opt/vme:project"],
+)

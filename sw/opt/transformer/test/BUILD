@@ -2,6 +2,9 @@ load("//sw/opt/test:kernel_test.bzl", "kernel_test")
 
 package(default_visibility = ["//visibility:public"])
 
+# For //sw/opt/vme/test
+exports_files(["project_test.cc"])
+
 TESTS = [
     "quantize_test",
     "dequantize_test",

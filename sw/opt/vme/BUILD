@@ -26,6 +26,15 @@ package(default_visibility = ["//visibility:public"])
 ]
 
 cc_library(
+    name = "project",
+    srcs = ["project.cc"],
+    hdrs = ["//sw/opt/transformer:project.h"],
+    copts = ["-O3"],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [":gemm"],
+)
+
+cc_library(
     name = "kernel_util",
     srcs = ["kernel_util.cc"],
     hdrs = ["kernel_util.h"],

@@ -39,6 +39,9 @@ Depthwise convolutions run on the VME only with one input channel, others use
 `//sw/opt/litert-micro:depthwise_conv`. Other ops the kernels do not cover fall back to TFLM's
 reference kernels.
 
+`//sw/opt/vme:project` implements the header of `//sw/opt/transformer:project` on the VME, for
+transformers outside LiteRT Micro.
+
 ## Tests
 
 ```sh

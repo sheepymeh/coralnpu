@@ -36,3 +36,6 @@ VECTORIZE_REDUCTIONS = VECTORIZE_FLOAT + ["-fassociative-math"]
         "quantize": VECTORIZE_REDUCTIONS,
     }.items()
 ]
+
+# For //sw/opt/vme, which implements it too
+exports_files(["project.h"])
