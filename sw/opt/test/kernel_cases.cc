@@ -235,6 +235,35 @@ int TestConvShapes(Rng &rng, ConvTest test) {
       {3, 6, 6, 16, 40, 1, 1, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActRelu},
       {1, 8, 8, 16, 32, 3, 3, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActRelu, true, false},
       {1, 8, 8, 16, 32, 3, 3, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActNone, true, true, false},
+      // RVV, even filters and strides
+      {1, 10, 10, 16, 48, 2, 2, 1, 1, 1, 1, kTfLitePaddingValid, kTfLiteActNone},
+      {1, 10, 10, 48, 16, 6, 6, 2, 2, 1, 1, kTfLitePaddingValid, kTfLiteActNone},
+      // Fewer pixels than one step computes
+      {1, 1, 3, 5, 1, 1, 1, 1, 1, 1, 1, kTfLitePaddingValid, kTfLiteActNone},
+      // Filters and input read in place
+      {1, 7, 7, 64, 20, 5, 5, 1, 1, 1, 1, kTfLitePaddingValid, kTfLiteActNone},
+      // Left shift
+      {1, 4, 4, 4, 20, 3, 3, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActNone, true, true, true,
+       true},
+      // Dilation on both axes and on one, with whole and partial words per pixel
+      {1, 12, 12, 9, 20, 3, 3, 1, 1, 1, 3, kTfLitePaddingSame, kTfLiteActNone},
+      {2, 16, 13, 10, 20, 4, 4, 2, 1, 4, 5, kTfLitePaddingSame, kTfLiteActRelu},
+      // Input is padded for 8 output rows at a time, last rows end in a partial step
+      {1, 19, 10, 8, 16, 3, 3, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActNone},
+      // Fewer rows at a time, as there are many more input than output channels
+      // Few output channels, with 4 rows
+      {1, 14, 14, 64, 1, 3, 3, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActNone},
+      // Packed weights, last rows end in a partial step
+      {2, 10, 9, 32, 8, 3, 3, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActRelu},
+      // Padded again for the second 16 output channels
+      {1, 9, 9, 64, 24, 2, 2, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActNone},
+      // Single rows
+      {2, 7, 7, 128, 20, 3, 3, 1, 1, 1, 1, kTfLitePaddingSame, kTfLiteActNone},
+      // Input rows that no window reads
+      {1, 31, 11, 32, 4, 3, 3, 5, 2, 1, 1, kTfLitePaddingSame, kTfLiteActNone},
+      // Dilation
+      {2, 12, 13, 48, 4, 3, 3, 1, 1, 2, 3, kTfLitePaddingSame, kTfLiteActNone},
+      {1, 14, 12, 64, 8, 3, 2, 1, 1, 3, 2, kTfLitePaddingValid, kTfLiteActNone},
   };
   int failures = 0;
   for (const ConvCase &c : cases) {

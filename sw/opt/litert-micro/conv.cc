@@ -21,6 +21,7 @@
 #include <cstdlib>
 
 #include "sw/opt/litert-micro/accumulator_util.h"
+#include "sw/opt/litert-micro/conv_any.h"
 #include "sw/opt/litert-micro/memory_util.h"
 #include "sw/opt/rvv_opt.h"
 #include "tensorflow/lite/kernels/internal/common.h"
@@ -1254,6 +1255,9 @@ TfLiteStatus ConvEval(TfLiteContext *context, TfLiteNode *node) {
 
   const auto &params = *(reinterpret_cast<TfLiteConvParams *>(node->builtin_data));
   const auto &data   = *(static_cast<const OpDataConvCustom *>(node->user_data));
+  if (data.conv_any != nullptr) {
+    return EvalConvAny(context, node, *data.conv_any);
+  }
 
   TfLiteEvalTensor *output       = GetEvalOutput(context, node, kConvOutputTensor);
   const TfLiteEvalTensor *input  = GetEvalInput(context, node, kConvInputTensor);
@@ -1306,6 +1310,10 @@ TfLiteStatus ConvPrepare(TfLiteContext *context, TfLiteNode *node) {
   // A custom Prepare to allocate the full-tensor accumulator buffer used for
   // vectorized post-processing, saving the index in our custom data.
   OpDataConvCustom *data              = static_cast<OpDataConvCustom *>(node->user_data);
+  TF_LITE_ENSURE_STATUS(PrepareConvAny(context, node, *data, &data->conv_any));
+  if (data->conv_any != nullptr) {
+    return kTfLiteOk;
+  }
   tflite::MicroContext *micro_context = tflite::GetMicroContext(context);
   TfLiteTensor *output = micro_context->AllocateTempOutputTensor(node, kConvOutputTensor);
   TF_LITE_ENSURE(context, output != nullptr);

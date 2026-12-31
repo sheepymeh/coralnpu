@@ -52,6 +52,24 @@ cc_library(
 )
 
 cc_library(
+    name = "conv_any",
+    srcs = ["conv_any.cc"],
+    hdrs = ["conv_any.h"],
+    # GCC would regroup the interleaved multiplies of ConvPixels by accumulator, which is 40% slower
+    copts = [
+        "-O3",
+        "-fno-schedule-insns",
+    ],
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [
+        ":memory_util",
+        "//sw/opt:rvv_opt",
+        "@tflite_micro//tensorflow/lite/micro:micro_framework",
+        "@tflite_micro//tensorflow/lite/micro:op_resolvers",
+    ],
+)
+
+cc_library(
     name = "conv",
     srcs = [
         "conv.cc",
@@ -60,6 +78,7 @@ cc_library(
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     deps = [
         ":accumulator_util",
+        ":conv_any",
         ":memory_util",
         "//sw/opt:rvv_opt",
         "@tflite_micro//tensorflow/lite/kernels/internal:common",
