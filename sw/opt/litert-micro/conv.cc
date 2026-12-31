@@ -1310,7 +1310,9 @@ TfLiteStatus ConvPrepare(TfLiteContext *context, TfLiteNode *node) {
   // A custom Prepare to allocate the full-tensor accumulator buffer used for
   // vectorized post-processing, saving the index in our custom data.
   OpDataConvCustom *data              = static_cast<OpDataConvCustom *>(node->user_data);
-  TF_LITE_ENSURE_STATUS(PrepareConvAny(context, node, *data, &data->conv_any));
+  TF_LITE_ENSURE_STATUS(PrepareConvAny(context, node, *data,
+                                       *static_cast<const TfLiteConvParams *>(node->builtin_data),
+                                       /*depthwise=*/false, &data->conv_any));
   if (data->conv_any != nullptr) {
     return kTfLiteOk;
   }

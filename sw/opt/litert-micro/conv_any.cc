@@ -19,6 +19,8 @@
 namespace coralnpu_v2::opt::litert_micro {
 
 struct ConvAnyData : public tflite::OpDataConv {
+  TfLiteConvParams params;
+  bool depthwise;        // weights are [1][filter_h][filter_w][out], not [out][...][in]
   int run;               // input bytes under a filter row, rounded up to kWord
   int strip_bytes;       // of packed weights, 0 if all output channels use DotPixels
   int heap_bytes;        // of packed weights and column offsets
@@ -73,13 +75,15 @@ inline void Requantize(const tflite::OpDataConv &data, vint32m4_t acc, vint32m4_
 // Folds input zero point into bias: sum((x - zero_point) * w) = sum(x * w) - zero_point * sum(w)
 void PackStrip(const ConvAnyData &data, const int *filter_dims, const int8_t *weights,
                const int32_t *bias, size_t vl, int8_t *packed, int32_t *packed_bias) {
-  const int row_bytes    = filter_dims[2] * filter_dims[3];
-  const int filter_bytes = filter_dims[1] * row_bytes;
-  vint32m4_t sum         = __riscv_vmv_v_x_i32m4(0, vl);
-  for (int y = 0; y < filter_dims[1]; ++y, weights += row_bytes, packed += data.run * kLanes) {
+  const int row_bytes   = filter_dims[2] * filter_dims[3];
+  const int byte_stride = data.depthwise ? filter_dims[0] : 1;  // to the next filter byte
+  const int lane_stride = data.depthwise ? 1 : filter_dims[1] * row_bytes;
+  vint32m4_t sum        = __riscv_vmv_v_x_i32m4(0, vl);
+  for (int y = 0; y < filter_dims[1];
+       ++y, weights += row_bytes * byte_stride, packed += data.run * kLanes) {
     int i = 0;
-    for (; i + kWord <= row_bytes; i += kWord) {
-      const vint8m1x4_t w = __riscv_vlsseg4e8_v_i8m1x4(weights + i, filter_bytes, vl);
+    for (; !data.depthwise && i + kWord <= row_bytes; i += kWord) {
+      const vint8m1x4_t w = __riscv_vlsseg4e8_v_i8m1x4(weights + i, lane_stride, vl);
       int8_t *lanes       = packed + i * kLanes;
       __riscv_vse8_v_i8m1(lanes + 0 * kLanes, __riscv_vget_v_i8m1x4_i8m1(w, 0), vl);
       __riscv_vse8_v_i8m1(lanes + 1 * kLanes, __riscv_vget_v_i8m1x4_i8m1(w, 1), vl);
@@ -88,8 +92,8 @@ void PackStrip(const ConvAnyData &data, const int *filter_dims, const int8_t *we
     }
     // A whole word could reach past the end of the filter tensor
     for (; i < row_bytes; ++i) {
-      __riscv_vse8_v_i8m1(packed + i * kLanes, __riscv_vlse8_v_i8m1(weights + i, filter_bytes, vl),
-                          vl);
+      __riscv_vse8_v_i8m1(packed + i * kLanes,
+                          __riscv_vlse8_v_i8m1(weights + i * byte_stride, lane_stride, vl), vl);
     }
     Memset(packed + row_bytes * kLanes, 0, (data.run - row_bytes) * kLanes);
     for (int i = 0; i < row_bytes; ++i) {
@@ -189,9 +193,9 @@ void Pad(const ConvAnyData &data, const int *in_dims, int dilation_w, const int 
 TfLiteStatus PrepareKernel(TfLiteContext *context, const TfLiteConvParams &params,
                            const TfLiteTensor &input, const TfLiteTensor &filter,
                            const TfLiteTensor &output, ConvAnyData *data) {
-  const int *in_dims     = input.dims->data;
-  const int *out_dims    = output.dims->data;
-  const int *filter_dims = filter.dims->data;
+  const int *in_dims      = input.dims->data;
+  const int *out_dims     = output.dims->data;
+  const int filter_dims[] = {out_dims[3], filter.dims->data[1], filter.dims->data[2], in_dims[3]};
   // Input pixels under a filter
   const int window_h = (filter_dims[1] - 1) * params.dilation_height_factor + 1;
   const int window_w = (filter_dims[2] - 1) * params.dilation_width_factor + 1;
@@ -203,8 +207,9 @@ TfLiteStatus PrepareKernel(TfLiteContext *context, const TfLiteConvParams &param
   data->padded_w         = std::max(in_dims[2] + data->padding.width,
                                     (out_dims[2] - 1) * params.stride_width + window_w);
   const int widest_strip = std::min(kLanes, out_dims[3]);
-  data->strip_bytes =
-      UseDot(widest_strip, filter_dims[1] * run) ? 0 : filter_dims[1] * data->run * kLanes;
+  data->strip_bytes      = !data->depthwise && UseDot(widest_strip, filter_dims[1] * run)
+                               ? 0
+                               : filter_dims[1] * data->run * kLanes;
   // DotPixels reads no further than its filter row
   data->padded = padded_h != in_dims[1] || data->padded_w != in_dims[2] ||
                  params.dilation_width_factor != 1 || (data->run != run && data->strip_bytes != 0);
@@ -231,20 +236,20 @@ TfLiteStatus PrepareKernel(TfLiteContext *context, const TfLiteConvParams &param
 }  // namespace
 
 TfLiteStatus PrepareConvAny(TfLiteContext *context, TfLiteNode *node,
-                            const tflite::OpDataConv &reference, const ConvAnyData **data) {
+                            const tflite::OpDataConv &reference, const TfLiteConvParams &params,
+                            bool depthwise, const ConvAnyData **data) {
   tflite::MicroContext *micro_context = tflite::GetMicroContext(context);
   TfLiteTensor *input  = micro_context->AllocateTempInputTensor(node, tflite::kConvInputTensor);
   TfLiteTensor *filter = micro_context->AllocateTempInputTensor(node, tflite::kConvWeightsTensor);
   TfLiteTensor *output = micro_context->AllocateTempOutputTensor(node, tflite::kConvOutputTensor);
   TF_LITE_ENSURE(context, input != nullptr && filter != nullptr && output != nullptr);
 
-  const auto &params = *static_cast<const TfLiteConvParams *>(node->builtin_data);
   // conv.cc has kernels for 4x4 filters without dilation
   const bool is_4x4 = filter->dims->data[1] == 4 && filter->dims->data[2] == 4 &&
                       params.dilation_height_factor == 1 && params.dilation_width_factor == 1;
+  const bool grouped   = filter->dims->data[3] != input->dims->data[3];
   const bool supported = input->type == kTfLiteInt8 && filter->type == kTfLiteInt8 &&
-                         filter->dims->data[3] == input->dims->data[3] &&  // not grouped
-                         !is_4x4;
+                         (depthwise || (!grouped && !is_4x4));
   TfLiteStatus status = kTfLiteOk;
   *data               = nullptr;
   if (supported) {
@@ -252,6 +257,8 @@ TfLiteStatus PrepareConvAny(TfLiteContext *context, TfLiteNode *node,
         static_cast<ConvAnyData *>(context->AllocatePersistentBuffer(context, sizeof(ConvAnyData)));
     TF_LITE_ENSURE(context, own != nullptr);
     static_cast<tflite::OpDataConv &>(*own) = reference;
+    own->params                             = params;
+    own->depthwise                          = depthwise;
     status = PrepareKernel(context, params, *input, *filter, *output, own);
     *data  = own;
   }
@@ -265,7 +272,7 @@ TfLiteStatus PrepareConvAny(TfLiteContext *context, TfLiteNode *node,
 TfLiteStatus EvalConvAny(TfLiteContext *context, TfLiteNode *node, const ConvAnyData &own) {
   // On the stack as op data may be in slow external memory and int8 stores force reloads of it
   const ConvAnyData data = own;
-  const auto &params     = *static_cast<const TfLiteConvParams *>(node->builtin_data);
+  const auto &params     = data.params;
   const TfLiteEvalTensor *input =
       tflite::micro::GetEvalInput(context, node, tflite::kConvInputTensor);
   const TfLiteEvalTensor *filter =
@@ -275,9 +282,9 @@ TfLiteStatus EvalConvAny(TfLiteContext *context, TfLiteNode *node, const ConvAny
   TfLiteEvalTensor *output = tflite::micro::GetEvalOutput(context, node, tflite::kConvOutputTensor);
   const int *in_dims       = input->dims->data;
   const int *out_dims      = output->dims->data;
-  const int *filter_dims   = filter->dims->data;
-  const int filter_bytes   = filter_dims[1] * filter_dims[2] * filter_dims[3];
   const int channels       = out_dims[3];
+  const int filter_dims[]  = {channels, filter->dims->data[1], filter->dims->data[2], in_dims[3]};
+  const int filter_bytes   = filter_dims[1] * filter_dims[2] * filter_dims[3];
   const int row_stride     = data.padded_w * in_dims[3];
   const int8_t *weights    = tflite::micro::GetTensorData<int8_t>(filter);
   const int32_t *biases    = tflite::micro::GetOptionalTensorData<int32_t>(bias);
@@ -305,9 +312,9 @@ TfLiteStatus EvalConvAny(TfLiteContext *context, TfLiteNode *node, const ConvAny
   for (int b = 0; b < in_dims[0]; ++b) {
     for (int c = 0; c < channels; c += kLanes) {
       const size_t vl             = std::min(kLanes, channels - c);
-      const int8_t *strip_weights = weights + c * filter_bytes;
+      const int8_t *strip_weights = weights + c * (data.depthwise ? 1 : filter_bytes);
       const int32_t *channel_bias = biases != nullptr ? biases + c : nullptr;
-      const bool dot              = UseDot(vl, filter_bytes);
+      const bool dot              = !data.depthwise && UseDot(vl, filter_bytes);
       if (!dot) {
         PackStrip(data, filter_dims, strip_weights, channel_bias, vl, strip, strip_bias);
       }

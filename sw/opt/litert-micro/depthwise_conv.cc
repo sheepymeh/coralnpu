@@ -21,6 +21,7 @@
 #include <cstdlib>
 
 #include "sw/opt/litert-micro/accumulator_util.h"
+#include "sw/opt/litert-micro/conv_any.h"
 #include "sw/opt/litert-micro/depthwise_conv_3x3.h"
 #include "sw/opt/litert-micro/memory_util.h"
 #include "sw/opt/rvv_opt.h"
@@ -461,7 +462,15 @@ TfLiteStatus DepthwiseConvPrepare(TfLiteContext *context, TfLiteNode *node) {
   TfLiteStatus status = PrepareDepthwise3x3(
       context, *static_cast<const TfLiteDepthwiseConvParams *>(node->builtin_data), *input, *filter,
       bias, *output, data);
-  if (status == kTfLiteOk && data->depthwise_strips == nullptr) {
+  // Other layers with one input channel are convolutions
+  data->conv_any = nullptr;
+  if (status == kTfLiteOk && data->depthwise_strips == nullptr && input->dims->data[3] == 1) {
+    const auto &p = *static_cast<const TfLiteDepthwiseConvParams *>(node->builtin_data);
+    const TfLiteConvParams conv = {p.padding,    p.stride_width,          p.stride_height,
+                                   p.activation, p.dilation_width_factor, p.dilation_height_factor};
+    status = PrepareConvAny(context, node, *data, conv, /*depthwise=*/true, &data->conv_any);
+  }
+  if (status == kTfLiteOk && data->depthwise_strips == nullptr && data->conv_any == nullptr) {
     status = context->RequestScratchBufferInArena(
         context, tflite::NumElements(output) * sizeof(int32_t), &data->accs_buffer_index);
   }
@@ -487,6 +496,9 @@ TfLiteStatus DepthwiseConvEval(TfLiteContext *context, TfLiteNode *node) {
   if (data.depthwise_strips != nullptr) {
     EvalDepthwise3x3(context, params, data, *input, output);
     return kTfLiteOk;
+  }
+  if (data.conv_any != nullptr) {
+    return EvalConvAny(context, node, *data.conv_any);
   }
 
   int32_t *accs_buf =

@@ -21,10 +21,11 @@ int TestCase(Rng &rng, const DepthwiseConvCase &c) {
                             (c.in_c == 8 || (c.in_c >= 16 && c.in_c % 4 == 0)) &&
                             c.min_weight > -128 && !c.left_shift;
   // Negative ties round differently from TFLM, invisible if the activation clamps negative values
-  const bool exact              = c.activation == kTfLiteActRelu || c.activation == kTfLiteActRelu6;
+  const bool exact =
+      c.in_c == 1 || c.activation == kTfLiteActRelu || c.activation == kTfLiteActRelu6;
   TFLMRegistration registration = Register_DEPTHWISE_CONV_2D();
   registration.invoke           = Invoke;
-  const bool faster             = c.in_c >= 8;
+  const bool faster             = c.in_c >= 8 || (c.in_c == 1 && c.multiplier >= 8);
   const int failed = TestDepthwiseConv(rng, c, registration, faster, /*tolerance=*/exact ? 0 : 1);
   if (used_3x3 != supports_3x3) {
     Log("  3x3 kernel %s\n", used_3x3 ? "used for unsupported case" : "not used");
